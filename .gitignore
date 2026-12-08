@@ -1,0 +1,9 @@
+# Folder dependency & hasil test Playwright (berat jika di-upload)
+**/node_modules/
+**/test-results/
+**/playwright-report/
+**/evidence/
+
+# File kredensial/session sensitif
+**/auth.json
+**/.env
