@@ -1,0 +1,17 @@
+{
+  "name": "tms-spj-automate-us31",
+  "version": "1.0.0",
+  "description": "Human-readable visual Playwright automation for TMS SPJ US-31 (TC0284-TC0294) — Panel Tinjau Rencana yang Merangkum Semua Peringatan",
+  "type": "module",
+  "scripts": {
+    "test:all": "node run-us31.mjs --stage=all --auto-login",
+    "test:slow": "node run-us31.mjs --stage=all --auto-login --speed=slow",
+    "test:readonly": "node run-us31.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-us31.mjs --stage=negative --auto-login",
+    "test:positive": "node run-us31.mjs --stage=positive --auto-login",
+    "test:record": "node run-us31.mjs --stage=all --auto-login --record"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

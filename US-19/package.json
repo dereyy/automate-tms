@@ -1,0 +1,17 @@
+{
+  "name": "tms-spj-automate-us19",
+  "version": "1.0.0",
+  "description": "Human-readable visual Playwright automation for TMS SPJ US-19 (TC0193-TC0206)",
+  "type": "module",
+  "scripts": {
+    "test:all": "node run-us19.mjs --stage=all",
+    "test:readonly": "node run-us19.mjs --stage=readonly",
+    "test:negative": "node run-us19.mjs --stage=negative",
+    "test:param": "node run-us19.mjs --stage=param",
+    "test:unauth": "node run-us19.mjs --stage=unauth",
+    "test:record": "node run-us19.mjs --stage=all --record"
+  },
+  "dependencies": {
+    "playwright": "^1.52.0"
+  }
+}

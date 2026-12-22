@@ -1,0 +1,17 @@
+{
+  "name": "tms-spj-automate-us24",
+  "version": "1.0.0",
+  "description": "Human-readable visual Playwright automation for TMS SPJ US-24 (TC0345-TC0358) — Memindahkan SJ Antar Armada Dengan Drag-And-Drop Dan Hitung Ulang",
+  "type": "module",
+  "scripts": {
+    "test:all": "node run-us24.mjs --stage=all --auto-login",
+    "test:slow": "node run-us24.mjs --stage=all --auto-login --speed=slow",
+    "test:readonly": "node run-us24.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-us24.mjs --stage=negative --auto-login",
+    "test:positive": "node run-us24.mjs --stage=positive --auto-login",
+    "test:record": "node run-us24.mjs --stage=all --auto-login --record"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

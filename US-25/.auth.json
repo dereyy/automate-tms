@@ -1,0 +1,105 @@
+{
+  "cookies": [
+    {
+      "name": "Path",
+      "value": "/",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/_next/static/chunks/app/(auth)/login",
+      "expires": -1,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "Path",
+      "value": "/",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/_next/static/chunks/app/(dashboard)",
+      "expires": -1,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "Path",
+      "value": "/",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/_next/static/chunks/app/(publik)",
+      "expires": -1,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "Path",
+      "value": "/",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/_next/static/chunks/app",
+      "expires": -1,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "Path",
+      "value": "/",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/_next/static/chunks",
+      "expires": -1,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "Path",
+      "value": "/",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/_next/static/css",
+      "expires": -1,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "__Host-authjs.csrf-token",
+      "value": "001dce57a9accb03ee34dca268146fd1c2afd1287dc3a0139549934ef62d315f%7C2886b4ffbd9e8c64b7e17e0f63be40f2f16499bec5ac0c05ee6481ccaf479857",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/",
+      "expires": -1,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "Path",
+      "value": "/",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/",
+      "expires": -1,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "__Secure-authjs.callback-url",
+      "value": "https%3A%2F%2Ftms-spj.merapi.javan.id%2F",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/",
+      "expires": -1,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "__Secure-authjs.session-token",
+      "value": "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIiwia2lkIjoiVjR6eERpOENKeUxVZGVxZm9STVhZbmpmQjdpclIxc3JqeVZDTnJyNG5jTVp3cThvSlo5c0xDREQ1eVZnb0tIS3V1NFkzaW1wb3dLUlM4OHo2Uzd0RUEifQ..Nz4_sfdKRx2Dppoyn0K3Bg.J4_ZOKOh0uJ2dbG67MkhxJdStSpXXgBAYJ9smM23J6dQGV2gV9fVBOZhyhzL52sigH1b2v0jMMUv0IU4MNjEf5z56uITG7UUnluUWJCU7_Pzj7DehV0bSVqI4R_OFCJ4xSquwpxI8vft0CqcZJBROE_D4bM436he-rbrJezRofPkUM02RIftgheL_GSgpzjsYG0bsuR9X7q_azncUsy8L7vT2ZejqxoOtwugkFkWsmpJP8o4AalaiwfJGyflt0DPAsZPEubIojnDmLDMVQFqrwhCgTC2uJdWz1NFSvXsEDOx64FL4EkbtEZlTBWI8FgnECc7rvAeIB0Os-ZTIPsSm-gfj0DfZK5KtIY1hL10XrqADQcLNWCDYfh_GLaaI4KNif4HSvWWX8CfihqBgYn5uyd52jOjoouuG9va8dSfkSGwM06_OesA_1dk6OY_W0tDDTy6Wf7rJ5m9s6ceIOAbItjk9hwa7qpjin7O4SxR5FDWdX448d6kTzfxtgXSHqcjf2heP8dErg4UqmQN1k-bOqgxmfz1j-UD0A6huJg7FQfC4wkcccP8RhtV-UPxgm3GcLsSGggCSGXOhXxSlQ4M6k-CDTQ2UKwim1WOFIa1aepYZEY_gc4LjwmtMBNiSE6siXvgOUot2qhWCOt13J13Eo_iJS6sQ4kar6M__18sZUAHEQtPxcCmuBKJALY0Q-OFiU4BxYYY2COJ0Y4O6rYnZmtFWN0xn6r6k2-Y8vR3ESxipcqRe0ZyEOz9xASW_1MzsmsSNCkY0-qKRr_yS1ALvZ76kSNNHBcNpc3Gf9Hc-U97d5atMGrsMIqsukCVZH0B3-V9EsDr895uwyFerGzXqwdEtivq_BQ1RSW6jBW7zJpKnEEG_vxp1Vj3v6DTZ-FDLZL7qzQsbn-3J3AMzRupVvfebsUKzR2uO74pVBZx5vPGZdB4cJtjAKO6rzybAVInBQO1qK17-pkpszpl7RV9Ne3vTqc_HkwXzBgLgB01iBNnfeFTP7VQrxpqESLxrKL3d5agdocGpZYSsnSo2rMEmgg_5z-2_KRoVXhcPlu_Rh-4JFWJzVH4ZxNacikeV3RZweNOUl_H_P_7nm4FFj0Q_aQ6Ua1Zaq-NEapvin7PZRotOWV2-J-rVb7IN6clZRaEaD4ARmzCXFjYUqYDhLck-ZgHOdJ59pXdrDYrsCvhYrH0KrTZOqvf-RmkSEAO9WIstmVZd6b6B6usSmJVeAPG9D-9BjlhRJo4JMFe-o1aH-Q8jo1Zvg0jyQJ-bnlUoAHvqMxNJY_Q9yQChO2D2AFcrXQhVS0V7uIPRGz2Qp2AG3Ls1nwiUcVCrGf6XxMgzMXd7tT4TNBpcXCKmXLRPwJgpGMJUHvghwKcomeNOcGW9GxVYb4yOyUeAl7uRdJDH1DPagt_qH3zeM7dZrCB542ic-lX7SIaZG-qnG4GKorV6OMDXVrGbZLM5AJjpP7DWYjIH67sC8qfLO1NIoQJiJoMaU4L0E2hrMOFYEQHl6jAvBsyi8nnV0bRmBRcPeEJV5iX0sssTIBilo-l7H2MuP8hOUVtjnmevw7nAgOWchnet7KX7Oh3Q39OmXuis_jtWuuRdN9LPBEu6GYo0mvFGjfpgdfJpVV_ThI8kPPJuxPj-9E_Op-RPnL8_lmfuY3VGdlEqsRpZKrLJGWRAjAzxTPCD5V88BYMR9neLQ7xr7U1UbLmJwKE7LnFEoziqxIwlcGowK1lZ1a1GDY6TUQCFFG4qXoCponCx6ntQKeH6PtVDfCWZDZQp7qfA5VlbUe5LnISpXX7CJCSAcyizSKkOn7o4Aq_mmyYTerRoRBb6qO5mfVX7Avy5uZ-l99AT9Q5TwvsjZRDkiUFvQzxrHLxS0NI17PpIVCeDBQLIGSrsZeGwikvBHyNLLr3D_edzP3X4mESm_A6jUvOnQteYyGl4kQX0aj5j793orMKPdLyRW3B71wXesEZYXIrXMUVUEh2HGJ80TmDJfLgE8voKNrUDvmC1pE3CaaoqBWRWwll_07pYSzGwljQJbG8knC3lYYud_oLlGtdHrpM0U9Lpb0BkSnPkLot8X6Qq9DwPtbAqh-vwi54N01-heavhOz67Oq8zJB1ijehUzJLYBgFFtnFqOb--g0L9pEL6xdttBCk_3_YEgSnnmK4oLwY2K2WUPek9_VJ5bJJSAvis3ZqJcWT5QBROmqf6YjIlHW1MI7lXrigvT4J_jYfPxgOhDIRwgnnjIEngs95YKPgjjxgsqN1SrF1HwzfjrOcPl9-r78bCry48Cb9QAfHKbx4mOFJEUE2VA0Auz78KgFdYmxeHaA9HK8gjSvUNzVx1OezgFa8DEot13cJwqr8v9O5WrZ0KXSNkD3JaecwsX1EVtm22vpc-KOjXOq4jihF9AMg4zSNDv2baL-XV9l6WTGy8PzIly4piR5Pj5Df7D_2rPX55jf1n5MNzVp5hhz_9Qu6jm9XAoy-8Kzb75lYS3ave0hcp_O4SjgzS0hJROFkmy_UwtydRC6i2IJZlRm9qePzFlJwpqYzJaCn9Tgw0rAHAiToct5r_WCE4HtqKtfLKWb6grgg3P2FnrVUfyUIMJJJSLzndU6a_RGfXe-bgtnqp6OBN0bykOGYRTNJN36sS9r_0W1H52-xhSsQRQAWbe0BjTA8IWnQpbtCLT2gxMqMo4YcsKkuT-u3AW6knQK5-R_1oSGFvcj8HHEFdrk_mW6bQuUT2K3OGFEAygnzN5sigv52C5xXEOj3.VPklcQltgND0eRMTNfrhVZnISA1vJgIIb84dqOrfxms",
+      "domain": "tms-spj.merapi.javan.id",
+      "path": "/",
+      "expires": 1797944254.444598,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": []
+}

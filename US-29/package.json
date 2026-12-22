@@ -1,0 +1,19 @@
+{
+  "name": "tms-spj-us29-visual-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright Visual QA Automation untuk TMS SPJ US-29 — Menyetujui Muatan yang Melewati Acuan Tonase dengan Catatan Alasan (TC0496 - TC0511)",
+  "scripts": {
+    "test:readonly": "node run-us29.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-us29.mjs --stage=negative --auto-login",
+    "test:positive": "node run-us29.mjs --stage=positive --auto-login",
+    "test:all": "node run-us29.mjs --stage=all --auto-login",
+    "test:slow": "node run-us29.mjs --stage=all --auto-login --speed=slow",
+    "test:all:slow": "node run-us29.mjs --stage=all --auto-login --speed=slow",
+    "test:record": "node run-us29.mjs --stage=all --auto-login --speed=slow --record"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

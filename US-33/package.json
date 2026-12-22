@@ -1,0 +1,16 @@
+{
+  "name": "tms-spj-automate-us33",
+  "version": "1.0.0",
+  "description": "Human-readable visual Playwright automation for TMS SPJ US-33 (TC0257-TC0264) — Konversi Qty Resep Palet & Eceran",
+  "type": "module",
+  "scripts": {
+    "test:all": "node run-us33.mjs --stage=all --auto-login",
+    "test:slow": "node run-us33.mjs --stage=all --auto-login --speed=slow",
+    "test:readonly": "node run-us33.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-us33.mjs --stage=negative --auto-login",
+    "test:record": "node run-us33.mjs --stage=all --auto-login --record"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

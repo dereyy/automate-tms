@@ -1,0 +1,19 @@
+{
+  "name": "tms-spj-us25-visual-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright Visual QA Automation untuk TMS SPJ US-25 — Mengunci Sementara Armada, Membukanya, dan Routing Ulang Satu Armada (TC0476 - TC0495)",
+  "scripts": {
+    "test:readonly": "node run-us25.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-us25.mjs --stage=negative --auto-login",
+    "test:positive": "node run-us25.mjs --stage=positive --auto-login",
+    "test:all": "node run-us25.mjs --stage=all --auto-login",
+    "test:slow": "node run-us25.mjs --stage=all --auto-login --speed=slow",
+    "test:all:slow": "node run-us25.mjs --stage=all --auto-login --speed=slow",
+    "test:record": "node run-us25.mjs --stage=all --auto-login --speed=slow --record"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

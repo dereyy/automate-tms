@@ -1,0 +1,17 @@
+{
+  "name": "tms-spj-automate-us32",
+  "version": "1.0.0",
+  "description": "Human-readable visual Playwright automation for TMS SPJ US-32 (TC0245-TC0256) — Cetak Resep Digital per Armada & per Rit",
+  "type": "module",
+  "scripts": {
+    "test:all": "node run-us32.mjs --stage=all --auto-login",
+    "test:slow": "node run-us32.mjs --stage=all --auto-login --speed=slow",
+    "test:readonly": "node run-us32.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-us32.mjs --stage=negative --auto-login",
+    "test:positive": "node run-us32.mjs --stage=positive --auto-login",
+    "test:record": "node run-us32.mjs --stage=all --auto-login --record"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}
