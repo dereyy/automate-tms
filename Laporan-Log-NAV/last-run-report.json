@@ -1,0 +1,59 @@
+{
+  "timestamp": "2026-12-23T05:13:57.493Z",
+  "results": [
+    {
+      "code": "TC0551",
+      "stage": "readonly",
+      "status": "PASSED",
+      "evidence": "URL: https://tms-spj.merapi.javan.id/laporan | Tab Log NAV tampil aktif | PoC lama tidak ada"
+    },
+    {
+      "code": "TC0552",
+      "stage": "readonly",
+      "status": "PASSED",
+      "evidence": "Sidebar tanpa menu Log NAV | /log-nav -> https://tms-spj.merapi.javan.id/laporan?tab=log-nav"
+    },
+    {
+      "code": "TC0553",
+      "stage": "readonly",
+      "status": "PASSED",
+      "evidence": "Ringkasan: {\"panggilan\":\"Log NAV\",\"sukses\":\"8\",\"gagal\":\"0\",\"terakhir\":\"22 Des 2026, 14.59.44\"} | Kolom: 9 | Baris: 20"
+    },
+    {
+      "code": "TC0554",
+      "stage": "negative",
+      "status": "PASSED",
+      "evidence": "/laporan -> https://tms-spj.merapi.javan.id/login?callbackUrl=https%3A%2F%2Ftms-spj.merapi.javan.id%2Flaporan | /log-nav -> https://tms-spj.merapi.javan.id/login?tab=log-nav&callbackUrl=https%3A%2F%2Ftms-spj.merapi.javan.id%2Flaporan%3Ftab%3Dlog-nav"
+    },
+    {
+      "code": "TC0555",
+      "stage": "negative",
+      "status": "PASSED",
+      "evidence": "URL: https://tms-spj.merapi.javan.id/laporan?tab=tidak-dikenal | Tabel Log NAV tampil normal tanpa error"
+    },
+    {
+      "code": "TC0556",
+      "stage": "negative",
+      "status": "PASSED",
+      "evidence": "Pesan: \"Tidak ada catatan yang cocok dengan filter.\" | Tombol Reset: TAMPIL"
+    },
+    {
+      "code": "TC0557",
+      "stage": "positive",
+      "status": "PASSED",
+      "evidence": "Opsi lengkap (7) | URL: tab=log-nav&jenis=TARIK_SJ&hasil=SUKSES | Reset: TAMPIL"
+    },
+    {
+      "code": "TC0558",
+      "stage": "positive",
+      "status": "PASSED",
+      "evidence": "Default: {\"panggilan\":\"Log NAV\",\"sukses\":\"8\",\"gagal\":\"0\",\"terakhir\":\"22 Des 2026, 14.59.44\"} | Filter Uji Koneksi: {\"panggilan\":\"Log NAV\",\"sukses\":\"0\",\"gagal\":\"0\",\"terakhir\":\"22 Des 2026, 14.59.44\"}"
+    },
+    {
+      "code": "TC0559",
+      "stage": "positive",
+      "status": "PASSED",
+      "evidence": "URL setelah Reset: https://tms-spj.merapi.javan.id/laporan?tab=log-nav | Tombol Reset: TERSEMBUNYI"
+    }
+  ]
+}

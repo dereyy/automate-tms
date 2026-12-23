@@ -1,0 +1,22 @@
+{
+  "name": "tms-spj-us26-visual-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright Visual QA Automation untuk TMS SPJ US-26 — Mengeluarkan SJ dari Rencana atau Menarik SJ ke Armada Tertentu (TC0512 - TC0523)",
+  "scripts": {
+    "start": "node run-us26.mjs --stage=all --auto-login",
+    "readonly": "node run-us26.mjs --stage=readonly --auto-login",
+    "negative": "node run-us26.mjs --stage=negative --auto-login",
+    "positive": "node run-us26.mjs --stage=positive --auto-login",
+    "test:readonly": "node run-us26.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-us26.mjs --stage=negative --auto-login",
+    "test:positive": "node run-us26.mjs --stage=positive --auto-login",
+    "test:all": "node run-us26.mjs --stage=all --auto-login",
+    "test:slow": "node run-us26.mjs --stage=all --auto-login --speed=slow",
+    "test:record": "node run-us26.mjs --stage=all --auto-login --speed=slow --record"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

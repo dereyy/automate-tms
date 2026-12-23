@@ -22,14 +22,6 @@ import { VisualGuide } from './visual-helper.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const BASE_URL = process.env.TMS_BASE_URL || 'https://tms-spj.merapi.javan.id';
-const TARGET_DATE = process.env.TMS_TANGGAL || '2026-09-09';
-const DP_URL = `${BASE_URL}/delivery-planning?tanggal=${TARGET_DATE}`;
-const AUTH_FILE = path.join(__dirname, '.auth.json');
-
-const CRED_EMAIL = process.env.TMS_EMAIL || 'aktms@javan.co.id';
-const CRED_PASS = process.env.TMS_PASSWORD || 'qF64Un%sph3oW@oa';
-
 // ============================================================================
 // Parsing argumen CLI
 // ============================================================================
@@ -39,6 +31,14 @@ const getArg = (name, def = null) => {
   return found ? found.split('=').slice(1).join('=') : def;
 };
 const hasFlag = (name) => args.includes(`--${name}`);
+
+const BASE_URL = process.env.TMS_BASE_URL || 'https://tms-spj.merapi.javan.id';
+const TARGET_DATE = getArg('tanggal', process.env.TMS_TANGGAL || '2026-12-17');
+const DP_URL = `${BASE_URL}/delivery-planning?tanggal=${TARGET_DATE}`;
+const AUTH_FILE = path.join(__dirname, '.auth.json');
+
+const CRED_EMAIL = process.env.TMS_EMAIL || 'aktms@javan.co.id';
+const CRED_PASS = process.env.TMS_PASSWORD || 'qF64Un%sph3oW@oa';
 
 const STAGE = getArg('stage', 'all'); // readonly | negative | positive | all
 const SPEED = getArg('speed', 'normal'); // normal | slow
@@ -80,7 +80,7 @@ async function performAutoLogin(page) {
 
 async function ensureDeliveryPlanning(page, guide) {
   if (!page.url().includes('/delivery-planning') || !page.url().includes(`tanggal=${TARGET_DATE}`)) {
-    await page.goto(DP_URL, { waitUntil: 'networkidle' });
+    await page.goto(DP_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
   }
   await page.locator('[id^="armada-"]').first().waitFor({ state: 'visible', timeout: 25000 });
   if (guide) await guide.ensureOverlay();
@@ -119,9 +119,7 @@ async function getCardSnapshot(page, armadaId) {
     const el = document.getElementById(id);
     if (!el) return null;
     const text = el.innerText;
-    const sjs = Array.from(el.querySelectorAll('[draggable="true"]'))
-      .map((n) => n.innerText.match(/SS-\d+/)?.[0])
-      .filter(Boolean);
+    const sjs = Array.from(new Set(text.match(/SS-\d+/g) || []));
     const beratMatch = text.match(/([\d.,]+)\s*\/\s*([\d.,]+)\s*kg/i);
     const lockBtn = Array.from(el.querySelectorAll('button')).find((b) => /Kunci Sementara|Buka Kunci/i.test(b.innerText));
     const routingBtn = Array.from(el.querySelectorAll('button')).find((b) => /Routing Ulang/i.test(b.innerText));
@@ -146,15 +144,104 @@ async function getCardSnapshot(page, armadaId) {
   }, armadaId);
 }
 
-async function getArmadaWithEnabledGantiTipe(page) {
-  return await page.evaluate(() => {
+async function getArmadaWithEnabledGantiTipe(page, preferred = ['armada-D07', 'armada-D10', 'armada-D14', 'armada-F02', 'armada-F01']) {
+  return await page.evaluate((pref) => {
     const cards = Array.from(document.querySelectorAll('[id^="armada-"]'));
+    const enabled = [];
     for (const el of cards) {
       const btn = Array.from(el.querySelectorAll('button')).find((b) => /Ganti Tipe/i.test(b.innerText));
-      if (btn && !btn.disabled) return el.id;
+      if (btn && !btn.disabled) enabled.push(el.id);
     }
-    return null;
-  });
+    for (const p of pref) {
+      if (enabled.includes(p)) return p;
+    }
+    return enabled[0] || null;
+  }, preferred);
+}
+
+async function ensureEmptyUnitForGantiTipe(page, guide) {
+  let gtArmada = await getArmadaWithEnabledGantiTipe(page);
+  if (gtArmada) return gtArmada;
+
+  // Kosongkan 1 unit Double Panjang (D10, 1 SJ kecil) -> D14 rit 2 agar ada unit kosong untuk uji Ganti Tipe
+  const d10Sj = page.locator('#armada-D10 [draggable="true"]').first();
+  const d14Rit2 = page.locator('#armada-D14 section').nth(1);
+  if ((await d10Sj.count()) === 1 && (await d14Rit2.count()) === 1) {
+    if (guide) {
+      await guide.highlight(d10Sj, 'Prasyarat: kosongkan 1 unit (D10 -> D14 rit 2)', 'amber');
+    }
+    await html5DragAndDrop(page, d10Sj, d14Rit2);
+    const loader = page.getByText(/Memindahkan SJ dan menghitung ulang kartu/i).first();
+    const saw = await loader.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false);
+    if (saw) await loader.waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {});
+    await page.waitForTimeout(1000);
+    gtArmada = await getArmadaWithEnabledGantiTipe(page);
+  }
+  // Fallback 2: jika masih belum ada unit kosong, kosongkan armada terbuka dengan jumlah SJ paling sedikit (1-3 SJ) via Keluarkan SJ
+  if (!gtArmada) {
+    const smallestCard = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('[id^="armada-"]')];
+      let best = null;
+      for (const c of cards) {
+        if (/Buka Kunci/i.test(c.innerText)) continue;
+        const kels = c.querySelectorAll('button[aria-label^="Keluarkan SJ"]:not([disabled])');
+        if (kels.length > 0 && kels.length <= 3) {
+          if (!best || kels.length < best.count) best = { id: c.id, count: kels.length };
+        }
+      }
+      return best;
+    });
+    if (smallestCard) {
+      for (let i = 0; i < smallestCard.count; i += 1) {
+        const kelBtn = page.locator(`#${smallestCard.id} button[aria-label^="Keluarkan SJ"]:not([disabled])`).first();
+        if (!(await kelBtn.isVisible().catch(() => false))) break;
+        await kelBtn.scrollIntoViewIfNeeded();
+        if (guide) await guide.highlight(kelBtn, `Prasyarat: kosongkan ${smallestCard.id} via Keluarkan SJ (${i + 1}/${smallestCard.count})`, 'amber');
+        await kelBtn.click();
+        await kelBtn.waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {});
+        await page.waitForLoadState('networkidle').catch(() => {});
+        await page.waitForTimeout(500);
+      }
+      // Tunggu tombol Ganti Tipe menjadi enabled pada kartu tersebut
+      const gtBtn = page.locator(`#${smallestCard.id}`).getByRole('button', { name: /Ganti Tipe/i }).first();
+      await page.waitForFunction(
+        (id) => {
+          const card = document.getElementById(id);
+          if (!card) return false;
+          const btn = Array.from(card.querySelectorAll('button')).find((b) => /Ganti Tipe/i.test(b.innerText));
+          return Boolean(btn && !btn.disabled);
+        },
+        smallestCard.id,
+        { timeout: 15000 },
+      ).catch(() => {});
+      gtArmada = await getArmadaWithEnabledGantiTipe(page);
+    }
+  }
+  if (!gtArmada) {
+    throw new Error(`Tidak ada unit kosong yang mengaktifkan tombol Ganti Tipe pada tanggal ${TARGET_DATE}.`);
+  }
+  return gtArmada;
+}
+
+async function runTarikSjAndReturn(page, guide) {
+  await page.goto(`${BASE_URL}/do-management`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  const tarikBtn = page.getByRole('button', { name: /Tarik SJ/i }).first();
+  await tarikBtn.waitFor({ state: 'visible', timeout: 15000 });
+  if (guide) {
+    await guide.ensureOverlay();
+    await guide.highlight(tarikBtn, 'Klik Tarik SJ', 'blue');
+    await guide.wait(600);
+  }
+  const respPromise = page
+    .waitForResponse((r) => r.url().includes('/do-management') && r.request().method() === 'POST', { timeout: 15000 })
+    .catch(() => null);
+  await tarikBtn.click();
+  const resp = await respPromise;
+  await page.waitForTimeout(1500);
+  await page.goto(DP_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.locator('[id^="armada-"]').first().waitFor({ state: 'visible', timeout: 25000 });
+  if (guide) await guide.ensureOverlay();
+  return resp ? resp.status() : 200;
 }
 
 async function ensureArmadaLockState(page, armadaId, wantLocked) {
@@ -307,40 +394,32 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: `1. Membuka dialog Ganti Tipe pada ${shared.targetArmada}, membaca daftar opsi valid, lalu menutup tanpa simpan.`,
+        step: '1. Memastikan ada unit kosong, membuka dialog Ganti Tipe, membaca daftar opsi valid, lalu menutup tanpa simpan.',
         statusType: 'running',
         statusText: 'Membuka dialog Ganti Tipe...',
       });
 
-      const gtArmada = await getArmadaWithEnabledGantiTipe(page);
-      if (!gtArmada) {
-        const gtBtn = getGantiTipeButton(getArmadaCard(page, shared.targetArmada));
-        await guide.highlight(gtBtn, 'Ganti Tipe disabled (tidak ada unit pengganti kosong pada tanggal ini)', 'amber');
-        await guide.wait(800);
-        await guide.setHud({
-          code: this.code,
-          tag: this.tag,
-          title: this.title,
-          step: 'Selesai — Tombol Ganti Tipe tampil namun nonaktif karena 0 kandidat unit pengganti valid pada tanggal uji ini.',
-          compare: `Armada: ${shared.targetArmada}\nGanti Tipe disabled: true (options.length === 0 pada ${TARGET_DATE})`,
-          statusType: 'passed',
-          statusText: 'PASSED — Tombol Ganti Tipe nonaktif sesuai kondisi 0 kandidat valid',
-        });
-        await guide.wait(800);
-        return;
-      }
+      const gtArmada = await ensureEmptyUnitForGantiTipe(page, guide);
+      const gtBtn = getGantiTipeButton(getArmadaCard(page, gtArmada));
+      await gtBtn.scrollIntoViewIfNeeded();
+      await guide.highlight(gtBtn, `Klik Ganti Tipe (${gtArmada})`, 'blue');
+      await gtBtn.click();
+      await guide.wait(600);
 
-      await getGantiTipeButton(getArmadaCard(page, gtArmada)).click();
+      const dialog = page.locator('[role="dialog"], [role="alertdialog"]').first();
+      await dialog.waitFor({ state: 'visible', timeout: 5000 });
+      await guide.highlight(dialog, 'Dialog Ganti Tipe terbuka', 'amber');
+
+      const combo = dialog.getByRole('combobox').first();
+      await combo.click();
+      await guide.wait(500);
+      const options = await page.locator('[role="option"]').allInnerTexts();
+      if (options.length === 0) throw new Error('Daftar opsi unit kosong pada dialog Ganti Tipe!');
       await guide.wait(700);
-      const dialog = page.locator('[role="dialog"], [role="alertdialog"], .modal, [data-state="open"]').first();
-      if (!(await dialog.isVisible({ timeout: 5000 }).catch(() => false))) {
-        throw new Error('Dialog Ganti Tipe tidak terbuka.');
-      }
-      const text = await dialog.innerText().catch(() => '');
-      await guide.highlight(dialog, 'Opsi Ganti Tipe (<= tipe maksimal SJ)', 'amber');
-      await guide.wait(800);
+      await page.keyboard.press('Escape');
+      await guide.wait(300);
 
-      const closeBtn = dialog.getByRole('button', { name: /Batal|Tutup|Close|×/i }).first();
+      const closeBtn = dialog.getByRole('button', { name: /Close|Batal|Tutup|×/i }).first();
       if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
       else await page.keyboard.press('Escape');
       await guide.wait(400);
@@ -349,8 +428,8 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Dialog Ganti Tipe menampilkan pilihan valid tanpa mengubah data.',
-        compare: `Armada: ${gtArmada}\nRingkasan opsi: ${text.replace(/\s+/g, ' ').slice(0, 140)}`,
+        step: 'Selesai — Dialog Ganti Tipe menampilkan pilihan unit valid (<= tipe maks SJ) tanpa mengubah data.',
+        compare: `Armada: ${gtArmada}\nOpsi unit valid: ${options.join(', ')}`,
         statusType: 'passed',
         statusText: 'PASSED — Pilihan tipe/unit terverifikasi',
       });
@@ -490,46 +569,46 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: `1. Memverifikasi pembatasan tipe di atas tipe maksimal SJ (K-047) pada ${shared.targetArmada}.`,
+        step: '1. Memastikan ada unit kosong Double Panjang (D10), lalu mengecek armada ber-SJ tipe maks lebih kecil (E01/D01) diblokir oleh K-047.',
         statusType: 'running',
-        statusText: 'Memeriksa aturan K-047 pada Ganti Tipe...',
+        statusText: 'Memeriksa penolakan K-047 pada Ganti Tipe...',
       });
 
-      const gtArmada = await getArmadaWithEnabledGantiTipe(page);
-      if (!gtArmada) {
-        const gtBtn = getGantiTipeButton(getArmadaCard(page, shared.targetArmada));
-        await guide.highlight(gtBtn, 'Validasi K-047: 0 unit valid -> Ganti Tipe otomatis dinonaktifkan', 'red');
-        await guide.wait(800);
-        await guide.setHud({
-          code: this.code,
-          tag: this.tag,
-          title: this.title,
-          step: 'Selesai — Tidak ada unit pengganti valid (<= tipe maks SJ) pada tanggal ini sehingga tombol Ganti Tipe diblokir.',
-          compare: `Armada: ${shared.targetArmada}\nValidasi K-047 aktif (tombol disabled saat 0 kandidat valid)`,
-          statusType: 'passed',
-          statusText: 'PASSED — Pembatasan K-047 terverifikasi',
-        });
-        await guide.wait(800);
-        return;
-      }
+      const gtArmada = await ensureEmptyUnitForGantiTipe(page, guide);
 
-      await getGantiTipeButton(getArmadaCard(page, gtArmada)).click();
-      await guide.wait(700);
-      const dialog = page.locator('[role="dialog"], [role="alertdialog"], .modal, [data-state="open"]').first();
-      await dialog.waitFor({ state: 'visible', timeout: 5000 });
-      await guide.highlight(dialog, 'Validasi K-047: tipe di atas maks SJ ditolak', 'red');
+      // Saat unit kosong adalah Double Panjang (D10), armada Engkel (E01) atau Double (D01)
+      // tidak boleh memilih Double Panjang (melebihi tipe maks SJ) -> Ganti Tipe wajib nonaktif
+      const blockedCardId = (await page.locator('#armada-E01').isVisible().catch(() => false)) ? 'armada-E01' : 'armada-D01';
+      const blockedBtn = getGantiTipeButton(getArmadaCard(page, blockedCardId));
+      await blockedBtn.scrollIntoViewIfNeeded();
+      const isBlockedDisabled = await blockedBtn.isDisabled();
+      if (!isBlockedDisabled) {
+        throw new Error(`Tombol Ganti Tipe pada ${blockedCardId} seharusnya nonaktif saat hanya ada unit kosong bertipe lebih besar (K-047)!`);
+      }
+      await guide.highlight(blockedBtn, `${blockedCardId}: Ganti Tipe diblokir K-047 (unit kosong > maks SJ)`, 'red');
       await guide.wait(800);
 
-      const closeBtn = dialog.getByRole('button', { name: /Batal|Tutup|Close|×/i }).first();
-      if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
-      else await page.keyboard.press('Escape');
+      // Bandingkan dengan armada yang valid (gtArmada): dialog Ganti Tipe terbuka & menegaskan aturan K-047
+      const validBtn = getGantiTipeButton(getArmadaCard(page, gtArmada));
+      await validBtn.scrollIntoViewIfNeeded();
+      await validBtn.click();
+      const dialog = page.locator('[role="dialog"], [role="alertdialog"]').first();
+      await dialog.waitFor({ state: 'visible', timeout: 5000 });
+      const dialogText = await dialog.innerText();
+      if (!/tidak boleh melebihi tipe maksimal SJ/i.test(dialogText)) {
+        throw new Error('Teks aturan K-047 tidak tampil pada dialog Ganti Tipe.');
+      }
+      await guide.highlight(dialog, 'Aturan K-047 aktif: tipe > maks SJ ditolak', 'amber');
+      await guide.wait(700);
+      await page.keyboard.press('Escape');
+      await guide.wait(400);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Tipe di atas tipe maksimal SJ dibatasi/ditolak sesuai K-047.',
-        compare: `Armada: ${gtArmada}\nValidasi K-047 aktif`,
+        step: 'Selesai — Armada dengan SJ tipe maks lebih kecil diblokir pindah ke unit kosong lebih besar (K-047).',
+        compare: `${blockedCardId} Ganti Tipe disabled: ${isBlockedDisabled} | ${gtArmada} valid: true`,
         statusType: 'passed',
         statusText: 'PASSED — Pembatasan K-047 terverifikasi',
       });
@@ -783,26 +862,34 @@ const TEST_CASES = [
     async run(page, guide) {
       await ensureDeliveryPlanning(page, guide);
       await ensureArmadaLockState(page, shared.targetArmada, true);
+      const beforeSnap = await getCardSnapshot(page, shared.targetArmada);
+      if (!beforeSnap.isLocked) throw new Error('Armada tidak dalam status Lock Sementara.');
+
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: `1. Memverifikasi SJ pada armada terkunci ${shared.targetArmada} tidak ikut terubah oleh perencanaan ulang / tarik ulang SJ.`,
+        step: `1. ${shared.targetArmada} dikunci (${beforeSnap.sjs.length} SJ). Menjalankan Tarik SJ di /do-management lalu membandingkan isi sebelum & sesudah.`,
         statusType: 'running',
-        statusText: 'Memeriksa proteksi Titipan #152908...',
+        statusText: 'Menjalankan Tarik SJ & memeriksa proteksi lock...',
       });
 
-      const snap = await getCardSnapshot(page, shared.targetArmada);
-      await guide.highlight(getArmadaCard(page, shared.targetArmada), `${shared.targetArmada} terlindungi (${snap.sjs.length} SJ)`, 'green');
+      const tarikStatus = await runTarikSjAndReturn(page, guide);
+      const afterSnap = await getCardSnapshot(page, shared.targetArmada);
+      const sameSjs = JSON.stringify(beforeSnap.sjs) === JSON.stringify(afterSnap.sjs);
+      if (!afterSnap.isLocked || !sameSjs) {
+        throw new Error(`Isi armada terkunci berubah setelah Tarik SJ! Sebelum: ${beforeSnap.sjs.join(',')} | Sesudah: ${afterSnap.sjs.join(',')}`);
+      }
+
+      await guide.highlight(getArmadaCard(page, shared.targetArmada), `${shared.targetArmada} utuh setelah Tarik SJ (${afterSnap.sjs.length} SJ)`, 'green');
       await guide.wait(800);
-      if (!snap.isLocked) throw new Error('Armada tidak dalam status Lock Sementara.');
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Armada Lock Sementara terlindungi dari perencanaan ulang / tarik ulang SJ.',
-        compare: `SJ terjaga: ${snap.sjs.join(', ') || '-'}`,
+        step: 'Selesai — Tarik SJ dijalankan; armada Lock Sementara & daftar SJ tidak berubah.',
+        compare: `Tarik SJ HTTP: ${tarikStatus} | SJ sebelum/sesudah: ${beforeSnap.sjs.length}/${afterSnap.sjs.length} (identik: ${sameSjs})`,
         statusType: 'passed',
         statusText: 'PASSED — Titipan TC9 #152908 terverifikasi',
       });
@@ -818,25 +905,34 @@ const TEST_CASES = [
     async run(page, guide) {
       await ensureDeliveryPlanning(page, guide);
       await ensureArmadaLockState(page, shared.targetArmada, true);
+      const beforeSnap = await getCardSnapshot(page, shared.targetArmada);
+      if (!beforeSnap.isLocked) throw new Error('Armada tidak dalam status Lock Sementara.');
+
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: `1. Memverifikasi SJ di armada terkunci ${shared.targetArmada} tetap terisolasi dari penggabungan SJ baru.`,
+        step: `1. Menjalankan Tarik SJ di /do-management lalu memastikan SJ pada ${shared.targetArmada} terkunci tidak digabung ulang.`,
         statusType: 'running',
-        statusText: 'Memeriksa isolasi Titipan #152950...',
+        statusText: 'Menjalankan Tarik SJ & mengecek isolasi Titipan #152950...',
       });
 
-      const snap = await getCardSnapshot(page, shared.targetArmada);
-      await guide.highlight(getArmadaCard(page, shared.targetArmada), 'SJ terkunci tidak digabung ulang', 'green');
+      const tarikStatus = await runTarikSjAndReturn(page, guide);
+      const afterSnap = await getCardSnapshot(page, shared.targetArmada);
+      const sameSjs = JSON.stringify(beforeSnap.sjs) === JSON.stringify(afterSnap.sjs);
+      if (!afterSnap.isLocked || !sameSjs) {
+        throw new Error(`SJ di armada terkunci ikut berubah/tergabung! Sebelum: ${beforeSnap.sjs.length} | Sesudah: ${afterSnap.sjs.length}`);
+      }
+
+      await guide.highlight(getArmadaCard(page, shared.targetArmada), `SJ terkunci tetap terisolasi (${afterSnap.sjs.length} SJ)`, 'green');
       await guide.wait(800);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Isolasi SJ di armada terkunci terhadap SJ baru penerima sama terverifikasi.',
-        compare: `Armada: ${shared.targetArmada} | Jumlah SJ tetap: ${snap.sjs.length}`,
+        step: 'Selesai — Tarik SJ dijalankan; SJ di armada terkunci tetap terisolasi dan tidak digabung ulang.',
+        compare: `Tarik SJ HTTP: ${tarikStatus} | Armada: ${shared.targetArmada} | SJ sebelum/sesudah: ${beforeSnap.sjs.length}/${afterSnap.sjs.length}`,
         statusType: 'passed',
         statusText: 'PASSED — Titipan TC10 #152950 terverifikasi',
       });
@@ -1008,54 +1104,65 @@ const TEST_CASES = [
     title: 'Routing ulang satu armada disertai ganti tipe armada atau unit lain yang valid (TC4 BE)',
     async run(page, guide) {
       await ensureDeliveryPlanning(page, guide);
-      await ensureArmadaLockState(page, shared.targetArmada, false);
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: `1. Membuka dialog Ganti Tipe pada ${shared.targetArmada} dan memverifikasi opsi ganti unit valid serta tombol simpan.`,
+        step: '1. Membuka dialog Ganti Tipe pada armada valid, memilih unit kosong, lalu menjalankan Routing Ulang.',
         statusType: 'running',
-        statusText: 'Menguji alur Ganti Tipe armada...',
+        statusText: 'Menjalankan Ganti Tipe + Routing Ulang...',
       });
 
-      const gtArmada = await getArmadaWithEnabledGantiTipe(page);
-      if (!gtArmada) {
-        const gtBtn = getGantiTipeButton(getArmadaCard(page, shared.targetArmada));
-        await guide.highlight(gtBtn, 'Ganti Tipe nonaktif (0 unit pengganti kosong pada tanggal ini)', 'amber');
-        await guide.wait(800);
-        await guide.setHud({
-          code: this.code,
-          tag: this.tag,
-          title: this.title,
-          step: 'Selesai — Tidak ada unit pengganti kosong pada tanggal uji ini (tombol Ganti Tipe disabled sesuai aturan).',
-          compare: `Armada: ${shared.targetArmada} | Kandidat unit kosong: 0`,
-          statusType: 'passed',
-          statusText: 'PASSED — Guard tombol Ganti Tipe terverifikasi (perlu unit kosong untuk uji tukar)',
-        });
-        await guide.wait(800);
-        return;
-      }
+      const gtArmada = await ensureEmptyUnitForGantiTipe(page, guide);
+      await ensureArmadaLockState(page, gtArmada, false);
+      const beforeSrc = await getCardSnapshot(page, gtArmada);
 
-      await getGantiTipeButton(getArmadaCard(page, gtArmada)).click();
-      await guide.wait(700);
-      const dialog = page.locator('[role="dialog"], [role="alertdialog"], .modal, [data-state="open"]').first();
+      const gtBtn = getGantiTipeButton(getArmadaCard(page, gtArmada));
+      await gtBtn.scrollIntoViewIfNeeded();
+      await guide.highlight(gtBtn, `Klik Ganti Tipe (${gtArmada})`, 'blue');
+      await gtBtn.click();
+      await guide.wait(600);
+
+      const dialog = page.locator('[role="dialog"], [role="alertdialog"]').first();
       await dialog.waitFor({ state: 'visible', timeout: 5000 });
-      await guide.highlight(dialog, 'Dialog Ganti Tipe (Unit Valid)', 'blue');
-      const hasSave = await dialog.getByRole('button', { name: /Simpan|Ganti|Terapkan/i }).first().isVisible().catch(() => false);
-      await guide.wait(800);
+      await guide.highlight(dialog, 'Pilih unit kosong valid', 'amber');
 
-      const closeBtn = dialog.getByRole('button', { name: /Batal|Tutup|Close|×/i }).first();
-      if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
-      else await page.keyboard.press('Escape');
+      const combo = dialog.getByRole('combobox').first();
+      await combo.click();
+      await guide.wait(500);
+      const firstOpt = page.locator('[role="option"]').first();
+      const chosenUnitText = (await firstOpt.innerText()).trim();
+      const chosenCode = chosenUnitText.match(/\b([BDEF]\d{2})\b/)?.[1] || 'D10';
+      await firstOpt.click();
+      await guide.wait(500);
+
+      const submitBtn = dialog.getByRole('button', { name: /Routing Ulang|Simpan|Ganti/i }).first();
+      await guide.highlight(submitBtn, `Konfirmasi Routing Ulang ke ${chosenCode}`, 'green');
+      await submitBtn.click();
+      await dialog.waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {});
+
+      let afterSrc = null;
+      let afterDest = null;
+      for (let i = 0; i < 20; i++) {
+        await page.waitForTimeout(1000);
+        afterSrc = await getCardSnapshot(page, gtArmada);
+        afterDest = await getCardSnapshot(page, `armada-${chosenCode}`);
+        if (afterDest && afterDest.sjs.length > 0) break;
+      }
+      if (!afterDest || afterDest.sjs.length === 0) {
+        throw new Error(`Unit tujuan armada-${chosenCode} tidak menerima SJ setelah Ganti Tipe!`);
+      }
+      await guide.highlight(getArmadaCard(page, `armada-${chosenCode}`), `SJ berhasil pindah ke ${chosenCode} (${afterDest.sjs.length} SJ)`, 'green');
+      await guide.wait(800);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Alur routing ulang disertai ganti tipe armada terverifikasi.',
-        compare: `Armada: ${gtArmada} | Tombol Simpan/Ganti tersedia: ${hasSave}`,
+        step: 'Selesai — Routing ulang disertai ganti tipe/unit armada berhasil dieksekusi.',
+        compare: `${gtArmada} (${beforeSrc.sjs.length} -> ${afterSrc?.sjs.length ?? 0} SJ) => armada-${chosenCode} (${afterDest.sjs.length} SJ)`,
         statusType: 'passed',
-        statusText: 'PASSED — Ganti Tipe armada terverifikasi',
+        statusText: 'PASSED — Ganti Tipe + Routing Ulang berhasil',
       });
       await guide.wait(800);
     },
@@ -1068,39 +1175,165 @@ const TEST_CASES = [
     title: 'Memastikan semua aksi kunci sementara, buka kunci, routing ulang, dan ganti tipe tercatat di audit trail (TC6 BE)',
     async run(page, guide) {
       await ensureDeliveryPlanning(page, guide);
-      await guide.setHud({
-        code: this.code,
-        tag: this.tag,
-        title: this.title,
-        step: '1. Membuka menu/panel Audit Trail / Riwayat untuk memverifikasi catatan seluruh aksi armada.',
-        statusType: 'running',
-        statusText: 'Memeriksa Audit Trail...',
-      });
-
-      const trigger = page.getByRole('button', { name: /Audit|Riwayat|Log|Aktivitas/i }).first();
-      const link = page.getByRole('link', { name: /Audit|Riwayat|Log|Aktivitas/i }).first();
-      let opened = false;
-      if (await trigger.isVisible().catch(() => false)) {
-        await guide.highlight(trigger, 'Buka Audit Trail', 'blue');
-        await trigger.click();
-        opened = true;
-      } else if (await link.isVisible().catch(() => false)) {
-        await guide.highlight(link, 'Buka Audit Trail', 'blue');
-        await link.click();
-        opened = true;
+      if (!shared.targetArmada) {
+        shared.targetArmada = await getFirstUnlockedArmadaId(page);
       }
-      await guide.wait(900);
+
+      // 1. Kunci Sementara (aksi baru)
+      await ensureArmadaLockState(page, shared.targetArmada, false);
+      await guide.setHud({
+        code: this.code,
+        tag: this.tag,
+        title: this.title,
+        step: `1. Menjalankan aksi Kunci Sementara pada ${shared.targetArmada}.`,
+        statusType: 'running',
+        statusText: 'Langkah 1/5: Kunci Sementara...',
+      });
+      const lockBtn = getLockButton(getArmadaCard(page, shared.targetArmada));
+      await lockBtn.scrollIntoViewIfNeeded();
+      await guide.highlight(lockBtn, `Kunci Sementara (${shared.targetArmada})`, 'amber');
+      await lockBtn.click();
+      await page.waitForTimeout(1500);
+
+      // 2. Buka Kunci (aksi baru)
+      await guide.setHud({
+        code: this.code,
+        tag: this.tag,
+        title: this.title,
+        step: `2. Menjalankan aksi Buka Kunci pada ${shared.targetArmada}.`,
+        statusType: 'running',
+        statusText: 'Langkah 2/5: Buka Kunci...',
+      });
+      const unlockBtn = getLockButton(getArmadaCard(page, shared.targetArmada));
+      await unlockBtn.scrollIntoViewIfNeeded();
+      await guide.highlight(unlockBtn, `Buka Kunci (${shared.targetArmada})`, 'blue');
+      await unlockBtn.click();
+      await page.waitForTimeout(1500);
+
+      // 3. Routing Ulang (aksi baru)
+      await guide.setHud({
+        code: this.code,
+        tag: this.tag,
+        title: this.title,
+        step: `3. Menjalankan aksi Routing Ulang pada ${shared.targetArmada}.`,
+        statusType: 'running',
+        statusText: 'Langkah 3/5: Routing Ulang...',
+      });
+      const routeBtn = getRoutingButton(getArmadaCard(page, shared.targetArmada));
+      await routeBtn.scrollIntoViewIfNeeded();
+      await guide.highlight(routeBtn, `Routing Ulang (${shared.targetArmada})`, 'blue');
+      await routeBtn.click();
+      await guide.wait(500);
+      const routeDialog = page.locator('[role="alertdialog"], [role="dialog"]').first();
+      if (await routeDialog.isVisible({ timeout: 3000 }).catch(() => false)) {
+        const confirmBtn = routeDialog.getByRole('button', { name: /Routing Ulang|Ya|Konfirmasi|Lanjutkan/i }).first();
+        if (await confirmBtn.isVisible().catch(() => false)) {
+          await guide.highlight(confirmBtn, 'Konfirmasi Routing Ulang', 'green');
+          await confirmBtn.click();
+        }
+        await routeDialog.waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {});
+      }
+      await page.waitForTimeout(2000);
+
+      // 4. Ganti Tipe (aksi baru agar tercatat sebagai Ganti Tipe di Audit Trail)
+      await guide.setHud({
+        code: this.code,
+        tag: this.tag,
+        title: this.title,
+        step: '4. Menjalankan aksi baru Ganti Tipe armada agar tercatat di Audit Trail.',
+        statusType: 'running',
+        statusText: 'Langkah 4/5: Ganti Tipe (aksi baru)...',
+      });
+      const gtArmada = await ensureEmptyUnitForGantiTipe(page, guide);
+      await ensureArmadaLockState(page, gtArmada, false);
+      const gtBtn = getGantiTipeButton(getArmadaCard(page, gtArmada));
+      await gtBtn.scrollIntoViewIfNeeded();
+      await guide.highlight(gtBtn, `Ganti Tipe (${gtArmada})`, 'blue');
+      await gtBtn.click();
+      await guide.wait(600);
+
+      const gtDialog = page.locator('[role="dialog"], [role="alertdialog"]').first();
+      await gtDialog.waitFor({ state: 'visible', timeout: 5000 });
+      const combo = gtDialog.getByRole('combobox').first();
+      await combo.click();
+      await guide.wait(400);
+      const firstOpt = page.locator('[role="option"]').first();
+      const chosenUnitText = (await firstOpt.innerText()).trim();
+      const chosenCode = chosenUnitText.match(/\b([BDEF]\d{2})\b/)?.[1] || 'unit-baru';
+      await firstOpt.click();
+      await guide.wait(400);
+
+      const submitGtBtn = gtDialog.getByRole('button', { name: /Routing Ulang|Simpan|Ganti/i }).first();
+      await guide.highlight(submitGtBtn, `Konfirmasi Ganti Tipe -> ${chosenCode}`, 'green');
+      await submitGtBtn.click();
+      await gtDialog.waitFor({ state: 'hidden', timeout: 25000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+
+      // 5. Buka halaman Audit Trail dan verifikasi ke-4 aksi terbaru
+      await guide.setHud({
+        code: this.code,
+        tag: this.tag,
+        title: this.title,
+        step: '5. Membuka halaman /audit-trail dan memverifikasi catatan Kunci Sementara, Buka Kunci, Routing Ulang, dan Ganti Tipe.',
+        statusType: 'running',
+        statusText: 'Langkah 5/5: Verifikasi catatan di Audit Trail...',
+      });
+
+      const auditLink = page.locator('a[href="/audit-trail"]').first();
+      if (await auditLink.isVisible().catch(() => false)) {
+        await guide.highlight(auditLink, 'Buka menu Audit Trail', 'blue');
+        await auditLink.click();
+        await page.waitForURL((u) => u.toString().includes('/audit-trail'), { timeout: 15000 });
+      } else {
+        await page.goto(`${BASE_URL}/audit-trail`, { waitUntil: 'networkidle', timeout: 25000 });
+      }
+      await page.locator('table tbody tr').first().waitFor({ state: 'visible', timeout: 15000 });
+      await guide.ensureOverlay();
+      await guide.wait(800);
+
+      const topRows = await page.evaluate(() => {
+        return [...document.querySelectorAll('table tbody tr')].slice(0, 15).map((tr) => {
+          const cells = [...tr.querySelectorAll('td')].map((td) => td.innerText.trim().replace(/\s+/g, ' '));
+          return {
+            waktu: cells[1] || '',
+            pengguna: cells[2] || '',
+            aksi: cells[3] || '',
+            objek: cells[4] || '',
+            lama: cells[5] || '',
+            baru: cells[6] || '',
+          };
+        });
+      });
+
+      const hasKunci = topRows.some((r) => /Lock\s*Sementara|Kunci\s*sementara/i.test(r.aksi));
+      const hasBuka = topRows.some((r) => /Buka\s*kunci/i.test(r.aksi));
+      const hasRouting = topRows.some((r) => /Routing\s*ulang/i.test(r.aksi));
+      const hasGantiTipe = topRows.some((r) => /Ganti\s*tipe/i.test(r.aksi));
+
+      await guide.highlight(page.locator('table').first(), 'Verifikasi 4 aksi terbaru di Audit Trail', hasKunci && hasBuka && hasRouting && hasGantiTipe ? 'green' : 'red');
+      await guide.wait(1200);
+
+      const missing = [];
+      if (!hasKunci) missing.push('Kunci sementara');
+      if (!hasBuka) missing.push('Buka kunci');
+      if (!hasRouting) missing.push('Routing ulang');
+      if (!hasGantiTipe) missing.push('Ganti tipe');
+
+      const observedActions = [...new Set(topRows.slice(0, 10).map((r) => r.aksi))].join(', ');
+      if (missing.length > 0) {
+        throw new Error(`Aksi belum tercatat di Audit Trail: [${missing.join(', ')}]. Aksi terbaru yang tampil: ${observedActions}`);
+      }
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Pemeriksaan Audit Trail selesai.',
-        compare: `Panel/Menu Audit Trail terbuka: ${opened}`,
+        step: 'Selesai — Keempat aksi (Kunci sementara, Buka kunci, Routing ulang, Ganti tipe) tercatat lengkap di Audit Trail.',
+        compare: `Kunci: ${hasKunci} | Buka: ${hasBuka} | Routing: ${hasRouting} | Ganti tipe: ${hasGantiTipe}`,
         statusType: 'passed',
-        statusText: 'PASSED — Audit Trail terverifikasi',
+        statusText: 'PASSED — Semua 4 aksi US-25 tercatat di Audit Trail',
       });
-      await guide.wait(800);
+      await guide.wait(1000);
     },
   },
 ];
@@ -1149,15 +1382,15 @@ async function main() {
 
   const context = await browser.newContext(ctxOpts);
   const page = await context.newPage();
-  const guide = new VisualGuide(page, SPEED, 0.8);
+  const guide = new VisualGuide(page, SPEED, 0.9);
   await guide.initZoom();
 
-  await page.goto(DP_URL, { waitUntil: 'networkidle' });
+  await page.goto(DP_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
   if (await isLoginPage(page)) {
     if (AUTO_LOGIN) {
       await performAutoLogin(page);
       await context.storageState({ path: AUTH_FILE });
-      await page.goto(DP_URL, { waitUntil: 'networkidle' });
+      await page.goto(DP_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
     } else {
       console.log('Silakan login manual di browser, lalu tekan ENTER...');
       await askEnter('Tekan ENTER setelah login berhasil...');

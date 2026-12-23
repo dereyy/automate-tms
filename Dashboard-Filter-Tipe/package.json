@@ -1,0 +1,22 @@
+{
+  "name": "tms-spj-dashboard-filter-tipe-visual-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright Visual QA Automation untuk TMS SPJ — Filter Tipe Armada di Dashboard Menampilkan Kartu Tipe Terpilih (TC0560 - TC0568)",
+  "scripts": {
+    "start": "node run-dashboard-filter-tipe.mjs --stage=all --auto-login",
+    "readonly": "node run-dashboard-filter-tipe.mjs --stage=readonly --auto-login",
+    "negative": "node run-dashboard-filter-tipe.mjs --stage=negative --auto-login",
+    "positive": "node run-dashboard-filter-tipe.mjs --stage=positive --auto-login",
+    "test:readonly": "node run-dashboard-filter-tipe.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-dashboard-filter-tipe.mjs --stage=negative --auto-login",
+    "test:positive": "node run-dashboard-filter-tipe.mjs --stage=positive --auto-login",
+    "test:all": "node run-dashboard-filter-tipe.mjs --stage=all --auto-login",
+    "test:slow": "node run-dashboard-filter-tipe.mjs --stage=all --auto-login --speed=slow",
+    "test:record": "node run-dashboard-filter-tipe.mjs --stage=all --auto-login --speed=slow --record"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

@@ -2,7 +2,7 @@
  * ============================================================================
  *  TMS SPJ — Automasi Visual QA: US-29
  *  "Menyetujui Muatan yang Melewati Acuan Tonase dengan Catatan Alasan"
- *  Staging: https://tms-spj.merapi.javan.id/delivery-planning?tanggal=2026-09-09
+ *  Staging: https://tms-spj.merapi.javan.id/delivery-planning
  *  Test Cases: TC0496 – TC0511 (16 TC — lengkap 1-to-1 dari task #152983)
  * ============================================================================
  *  Urutan eksekusi:
@@ -23,12 +23,14 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const BASE_URL = process.env.TMS_BASE_URL || 'https://tms-spj.merapi.javan.id';
-const TARGET_DATE = process.env.TMS_TANGGAL || '2026-09-09';
-const DP_URL = `${BASE_URL}/delivery-planning?tanggal=${TARGET_DATE}`;
 const AUTH_FILE = path.join(__dirname, '.auth.json');
 
 const CRED_EMAIL = process.env.TMS_EMAIL || 'aktms@javan.co.id';
 const CRED_PASS = process.env.TMS_PASSWORD || 'qF64Un%sph3oW@oa';
+
+// Kandidat tanggal uji (urutan prioritas untuk auto-deteksi tanggal dengan >= 2 baris belum diputuskan)
+const CANDIDATE_DATES = ['2026-11-19', '2026-11-27', '2026-11-25', '2026-09-09'];
+const EMPTY_CANDIDATE_DATES = ['2026-12-09', '2026-12-11', '2099-01-01'];
 
 // ============================================================================
 // Parsing argumen CLI
@@ -47,7 +49,11 @@ const HEADLESS = hasFlag('headless');
 const USE_AUTH = !hasFlag('fresh-login');
 const AUTO_LOGIN = !hasFlag('manual-login');
 const NO_PAUSE = hasFlag('no-pause') || HEADLESS;
+const EXPLICIT_DATE = getArg('tanggal', null) || process.env.TMS_TANGGAL || null;
 const ONLY_TCS = getArg('tc', null)?.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean) || null;
+
+let activeDate = EXPLICIT_DATE || CANDIDATE_DATES[0];
+const dpUrl = (tanggal = activeDate) => `${BASE_URL}/delivery-planning?tanggal=${tanggal}`;
 
 // ============================================================================
 // Helper Interaksi & Utilitas Halaman
@@ -60,6 +66,12 @@ function askEnter(promptText) {
       resolve();
     });
   });
+}
+
+function parseIdNumber(str) {
+  if (!str) return NaN;
+  const cleaned = String(str).replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.');
+  return Number.parseFloat(cleaned);
 }
 
 async function isLoginPage(page) {
@@ -78,47 +90,124 @@ async function performAutoLogin(page) {
   await page.waitForURL((u) => !u.toString().includes('/login'), { timeout: 25000 });
 }
 
-async function ensureDeliveryPlanning(page, guide) {
-  if (!page.url().includes('/delivery-planning') || !page.url().includes(`tanggal=${TARGET_DATE}`)) {
-    await page.goto(DP_URL, { waitUntil: 'networkidle' });
+async function ensureDeliveryPlanning(page, guide, tanggal = activeDate) {
+  const targetUrl = dpUrl(tanggal);
+  if (!page.url().includes('/delivery-planning') || !page.url().includes(`tanggal=${tanggal}`)) {
+    await page.goto(targetUrl, { waitUntil: 'networkidle' });
   }
-  await page.locator('[id^="armada-"], h1, h2').first().waitFor({ state: 'visible', timeout: 25000 });
+  await page.locator('h2', { hasText: /^Persetujuan Tonase$/ }).first().waitFor({ state: 'visible', timeout: 25000 });
   if (guide) await guide.ensureOverlay();
 }
 
-async function openPersetujuanTonasePanel(page, guide) {
-  const trigger = page.getByRole('button', { name: /Persetujuan Tonase/i }).first();
-  if (await trigger.isVisible().catch(() => false)) {
-    if (guide) await guide.highlight(trigger, 'Buka Panel Persetujuan Tonase', 'blue');
-    await trigger.click();
-    await page.waitForTimeout(700);
-  }
-  const tab = page.getByRole('tab', { name: /Persetujuan Tonase/i }).first();
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click();
-    await page.waitForTimeout(700);
-  }
-  return page.locator('[role="dialog"], section, aside, div').filter({ hasText: /Persetujuan Tonase/i }).first();
+function getPersetujuanTonaseSection(page) {
+  return page.locator('section').filter({ has: page.locator('h2', { hasText: /^Persetujuan Tonase$/ }) }).first();
 }
 
-async function openTinjauRencanaPanel(page) {
-  const trigger = page.getByRole('button', { name: /Tinjau Rencana/i }).first();
-  if (await trigger.isVisible().catch(() => false)) {
-    await trigger.click();
-    await page.waitForTimeout(700);
-  }
-  return page.locator('[role="dialog"], section, aside, div').filter({ hasText: /Tinjau Rencana/i }).first();
+function getTinjauRencanaSection(page) {
+  return page.locator('section').filter({ has: page.locator('h2', { hasText: /^Tinjau Rencana$/ }) }).first();
 }
 
-async function getToastOrAlertText(page) {
-  return await page.evaluate(() => {
-    const els = Array.from(document.querySelectorAll('[role="alert"], [role="status"], [data-sonner-toast], .toast, .Toaster, [class*="toast"]'));
-    return els.map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ');
-  });
+async function scrollToPersetujuanTonase(page) {
+  const section = getPersetujuanTonaseSection(page);
+  await section.waitFor({ state: 'visible', timeout: 15000 });
+  await section.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  return section;
+}
+
+async function scrollToTinjauRencana(page) {
+  const section = getTinjauRencanaSection(page);
+  await section.waitFor({ state: 'visible', timeout: 15000 });
+  await section.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  return section;
+}
+
+async function getUndecidedCount(page) {
+  const tinjau = await scrollToTinjauRencana(page);
+  const text = await tinjau.innerText().catch(() => '');
+  const match = text.match(/Muatan lewat acuan tonase[^0-9]*(\d+)/i);
+  return match ? Number(match[1]) : null;
+}
+
+async function detectActiveDate(page) {
+  if (EXPLICIT_DATE) {
+    activeDate = EXPLICIT_DATE;
+    await page.goto(dpUrl(activeDate), { waitUntil: 'networkidle' });
+    return activeDate;
+  }
+
+  let fallbackOne = null;
+  for (const d of CANDIDATE_DATES) {
+    await page.goto(dpUrl(d), { waitUntil: 'networkidle' });
+    const panel = getPersetujuanTonaseSection(page);
+    const visible = await panel.isVisible().catch(() => false);
+    if (!visible) continue;
+    const setujuiCount = await panel.getByRole('button', { name: /^Setujui$/i }).count().catch(() => 0);
+    if (setujuiCount >= 2) {
+      activeDate = d;
+      return d;
+    }
+    if (setujuiCount >= 1 && !fallbackOne) {
+      fallbackOne = d;
+    }
+  }
+
+  activeDate = fallbackOne || CANDIDATE_DATES[0];
+  await page.goto(dpUrl(activeDate), { waitUntil: 'networkidle' });
+  return activeDate;
+}
+
+async function closeDialogCleanly(page) {
+  const dialog = page.locator('[role="dialog"]').first();
+  if (!(await dialog.isVisible().catch(() => false))) return;
+  const closeBtn = dialog.getByRole('button', { name: /Close|Batal|Tutup/i }).first();
+  if (await closeBtn.isVisible().catch(() => false)) {
+    await closeBtn.click();
+  } else {
+    await page.keyboard.press('Escape').catch(() => {});
+  }
+  await dialog.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+}
+
+async function waitForRowMatch(panel, rowLabel, regex, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const row = panel.locator('tbody tr').filter({ hasText: rowLabel }).first();
+    const txt = await row.innerText().catch(() => '');
+    if (regex.test(txt)) return row;
+    await panel.page().waitForTimeout(400);
+  }
+  return null;
+}
+
+async function getRowCellsInfo(row) {
+  const cells = await row.locator('td').allInnerTexts();
+  const clean = cells.map((c) => c.replace(/\s+/g, ' ').trim());
+  const armadaLabel = clean[0] || '';
+  const unitMatch = armadaLabel.match(/^([A-Z]\d+)/i);
+  return {
+    armadaLabel,
+    unit: unitMatch ? unitMatch[1].toUpperCase() : '',
+    tipe: clean[1] || '',
+    tonaseText: clean[2] || '',
+    acuanText: clean[3] || '',
+    selisihText: clean[4] || '',
+    keputusanText: clean[5] || '',
+    tonase: parseIdNumber(clean[2]),
+    acuan: parseIdNumber(clean[3]),
+    selisih: parseIdNumber(clean[4]),
+  };
 }
 
 const shared = {
   undecidedBefore: null,
+  approvedRowLabel: null,
+  approvedUnit: null,
+  approvedReason: 'Disetujui QA — prioritas kirim hari ini',
+  rejectedRowLabel: null,
+  rejectedUnit: null,
+  rejectedReason: 'Ditolak QA — melebihi acuan, mohon pindahkan sebagian SJ',
 };
 
 // ============================================================================
@@ -137,22 +226,28 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Membuka panel Persetujuan Tonase untuk memastikan daftar armada lewat acuan pada tanggal uji dimuat dari backend.',
+        step: `1. Membuka section Persetujuan Tonase pada tanggal ${activeDate} dan memeriksa daftar armada lewat acuan.`,
         statusType: 'running',
         statusText: 'Memverifikasi data armada lewat acuan...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      if (!(await panel.isVisible().catch(() => false))) throw new Error('Panel Persetujuan Tonase tidak ditemukan.');
-      await guide.highlight(panel, 'Daftar armada lewat acuan (BE AC1)', 'blue');
-      await guide.wait(800);
+      const panel = await scrollToPersetujuanTonase(page);
+      const rows = panel.locator('tbody tr');
+      const rowCount = await rows.count();
+      if (rowCount === 0) {
+        throw new Error(`Tidak ada baris armada lewat acuan pada tanggal ${activeDate}.`);
+      }
+
+      const first = await getRowCellsInfo(rows.first());
+      await guide.highlight(panel, `Daftar armada lewat acuan (${rowCount} baris)`, 'blue');
+      await guide.wait(900);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Data armada melewati acuan tonase untuk satu tanggal berhasil dimuat.',
-        compare: `Tanggal uji: ${TARGET_DATE}`,
+        step: 'Selesai — Daftar armada melewati acuan tonase untuk satu tanggal berhasil dimuat.',
+        compare: `Tanggal: ${activeDate} | Jumlah baris: ${rowCount} | Contoh: ${first.armadaLabel} (${first.tonaseText} vs ${first.acuanText})`,
         statusType: 'passed',
         statusText: 'PASSED — Daftar armada lewat acuan dimuat',
       });
@@ -171,27 +266,29 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Memeriksa 6 kolom tabel: Armada, Tipe, Tonase, Acuan, Selisih, Keputusan.',
+        step: '1. Memeriksa 6 header kolom tabel: Armada, Tipe, Tonase, Acuan, Selisih, Keputusan.',
         statusType: 'running',
-        statusText: 'Memeriksa kolom tabel Persetujuan Tonase...',
+        statusText: 'Memeriksa header kolom tabel...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      const panelText = await panel.innerText().catch(() => '');
-      const cols = ['Armada', 'Tipe', 'Tonase', 'Acuan', 'Selisih', 'Keputusan'];
-      const found = cols.filter((c) => new RegExp(c, 'i').test(panelText));
-      const isEmpty = /Semua muatan dalam acuan tonase/i.test(panelText);
-      if (!isEmpty && found.length < 4) throw new Error(`Kolom tabel tidak lengkap: ${found.join(', ')}`);
+      const panel = await scrollToPersetujuanTonase(page);
+      const thead = panel.locator('thead').first();
+      const headers = (await thead.locator('th').allInnerTexts()).map((h) => h.replace(/\s+/g, ' ').trim());
+      const required = ['Armada', 'Tipe', 'Tonase', 'Acuan', 'Selisih', 'Keputusan'];
+      const missing = required.filter((col) => !headers.some((h) => new RegExp(col, 'i').test(h)));
+      if (missing.length > 0) {
+        throw new Error(`Kolom tabel kurang: ${missing.join(', ')} (ditemukan: ${headers.join(', ')})`);
+      }
 
-      await guide.highlight(panel, `Kolom tabel: ${found.join(', ')}`, 'green');
-      await guide.wait(800);
+      await guide.highlight(thead, `6 Kolom lengkap: ${headers.join(' | ')}`, 'green');
+      await guide.wait(900);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Kolom tabel Persetujuan Tonase tampil sesuai FE AC 1.',
-        compare: `Ditemukan: ${found.join(', ') || '(empty state)'}`,
+        step: 'Selesai — Semua 6 kolom tabel Persetujuan Tonase tampil sesuai FE AC 1.',
+        compare: `Header: ${headers.join(', ')}`,
         statusType: 'passed',
         statusText: 'PASSED — Tabel Persetujuan Tonase lengkap',
       });
@@ -210,28 +307,32 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Membuka Tinjau Rencana dan membaca jumlah armada lewat acuan yang belum diputuskan.',
+        step: '1. Membaca angka "Muatan lewat acuan tonase (perlu persetujuan)" pada section Tinjau Rencana.',
         statusType: 'running',
         statusText: 'Membaca ringkasan Tinjau Rencana...',
       });
 
-      const tinjau = await openTinjauRencanaPanel(page);
-      const visible = await tinjau.isVisible().catch(() => false);
-      const text = visible ? await tinjau.innerText().catch(() => '') : '';
-      const match = text.match(/(\d+)\s*(armada|muatan)?\s*(lewat acuan|perlu persetujuan|belum diputuskan)/i);
-      shared.undecidedBefore = match ? Number(match[1]) : null;
-      if (visible) {
-        await guide.highlight(tinjau, 'Ringkasan Tinjau Rencana', 'blue');
-        await guide.wait(800);
-        await page.keyboard.press('Escape').catch(() => {});
+      const tinjau = await scrollToTinjauRencana(page);
+      const count = await getUndecidedCount(page);
+      if (count === null) {
+        throw new Error('Metrik "Muatan lewat acuan tonase (perlu persetujuan)" tidak ditemukan di Tinjau Rencana.');
       }
+      shared.undecidedBefore = count;
+
+      const metricEl = tinjau.locator('div, li, p').filter({ hasText: /Muatan lewat acuan tonase/i }).last();
+      await guide.highlight(
+        (await metricEl.isVisible().catch(() => false)) ? metricEl : tinjau,
+        `Belum diputuskan: ${count}`,
+        'blue',
+      );
+      await guide.wait(900);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Jumlah belum diputuskan tampil pada Tinjau Rencana.',
-        compare: `Tampil: ${visible} | Belum diputuskan: ${shared.undecidedBefore ?? '(lihat ringkasan)'}`,
+        step: 'Selesai — Jumlah armada lewat acuan yang belum diputuskan tampil pada Tinjau Rencana.',
+        compare: `Muatan lewat acuan tonase (perlu persetujuan): ${count}`,
         statusType: 'passed',
         statusText: 'PASSED — Ringkasan Tinjau Rencana terbaca',
       });
@@ -250,23 +351,25 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Memeriksa bahwa tidak ada opsi atau tombol Naik Tipe pada panel Persetujuan Tonase (K-047).',
+        step: '1. Memeriksa bahwa tidak ada opsi/tombol Naik Tipe pada section Persetujuan Tonase (aturan K-047).',
         statusType: 'running',
         statusText: 'Memverifikasi aturan K-047...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
+      const panel = await scrollToPersetujuanTonase(page);
       const text = await panel.innerText().catch(() => '');
-      if (/Naik Tipe/i.test(text)) throw new Error('Opsi Naik Tipe muncul padahal dilarang oleh K-047!');
+      if (/Naik Tipe|Ganti Tipe/i.test(text)) {
+        throw new Error('Opsi Naik Tipe/Ganti Tipe muncul pada Persetujuan Tonase padahal dilarang K-047!');
+      }
       await guide.highlight(panel, 'Tidak ada opsi Naik Tipe (K-047)', 'green');
-      await guide.wait(800);
+      await guide.wait(900);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
         step: 'Selesai — Tidak ada pilihan naik tipe pada persetujuan tonase.',
-        compare: 'Opsi Naik Tipe tidak tampil: true',
+        compare: 'Opsi Naik Tipe tidak tampil: true (sesuai K-047)',
         statusType: 'passed',
         statusText: 'PASSED — Aturan K-047 terpenuhi',
       });
@@ -285,24 +388,60 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Memverifikasi kolom Acuan pada tabel Persetujuan Tonase menampilkan nilai acuan tonase dari Parameter Dispatching (K-057).',
+        step: '1. Membaca nilai Acuan per tipe di tabel Persetujuan Tonase, lalu mencocokkan ke halaman Parameter Dispatching (/parameter).',
         statusType: 'running',
-        statusText: 'Memeriksa nilai Acuan (K-057)...',
+        statusText: 'Membaca nilai Acuan di Delivery Planning...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      const text = await panel.innerText().catch(() => '');
-      await guide.highlight(panel, 'Nilai Acuan dari Parameter Dispatching (K-057)', 'blue');
-      await guide.wait(800);
+      const panel = await scrollToPersetujuanTonase(page);
+      const firstRow = panel.locator('tbody tr').first();
+      const info = await getRowCellsInfo(firstRow);
+      if (!info.tipe || Number.isNaN(info.acuan)) {
+        throw new Error(`Gagal membaca tipe/acuan pada baris pertama: ${JSON.stringify(info)}`);
+      }
+      await guide.highlight(firstRow, `DP: ${info.tipe} -> Acuan ${info.acuanText} kg`, 'blue');
+      await guide.wait(700);
+
+      await page.goto(`${BASE_URL}/parameter`, { waitUntil: 'networkidle' });
+      await guide.ensureOverlay();
+      const paramSection = page
+        .locator('section, div')
+        .filter({ hasText: /Acuan tonase per tipe armada/i })
+        .filter({ has: page.locator('input') })
+        .last();
+      await paramSection.scrollIntoViewIfNeeded().catch(() => {});
+      await guide.highlight(paramSection, 'Parameter Dispatching — Acuan tonase (K-057)', 'green');
+
+      // Ambil nilai input yang terasosiasi dengan label tipe armada (exact match)
+      const paramValue = await page.evaluate((targetTipe) => {
+        const labels = Array.from(document.querySelectorAll('label'));
+        const lbl = labels.find((l) => l.textContent.trim().toLowerCase() === targetTipe.toLowerCase());
+        if (!lbl) return null;
+        const forId = lbl.getAttribute('for');
+        const input = forId ? document.getElementById(forId) : lbl.parentElement?.querySelector('input');
+        return input ? input.value : null;
+      }, info.tipe);
+
+      const paramNum = parseIdNumber(paramValue);
+      await guide.wait(900);
+
+      // Kembali ke Delivery Planning
+      await ensureDeliveryPlanning(page, guide);
+
+      if (Number.isNaN(paramNum) || Math.abs(paramNum - info.acuan) > 0.01) {
+        throw new Error(
+          `Acuan tidak cocok dengan Parameter Dispatching! DP (${info.tipe}): ${info.acuan} vs Parameter: ${paramValue}`,
+        );
+      }
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Nilai acuan tonase per tipe terverifikasi berasal dari Parameter Dispatching.',
-        compare: `Ringkasan panel: ${text.replace(/\s+/g, ' ').slice(0, 120)}`,
+        step: 'Selesai — Nilai acuan tonase pada Delivery Planning identik dengan Parameter Dispatching.',
+        compare: `Tipe ${info.tipe} | DP: ${info.acuan} kg == Parameter: ${paramNum} kg`,
         statusType: 'passed',
-        statusText: 'PASSED — Acuan tonase K-057 terverifikasi',
+        statusText: 'PASSED — Acuan tonase K-057 cocok',
       });
       await guide.wait(800);
     },
@@ -318,28 +457,41 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Membuka tanggal tanpa armada lewat acuan (2099-01-01) dan memeriksa teks "Semua muatan dalam acuan tonase".',
+        step: '1. Membuka tanggal tanpa armada melewati acuan dan memverifikasi teks "Semua muatan dalam acuan tonase".',
         statusType: 'running',
         statusText: 'Memeriksa empty state Persetujuan Tonase...',
       });
 
-      await page.goto(`${BASE_URL}/delivery-planning?tanggal=2099-01-01`, { waitUntil: 'networkidle' });
-      await guide.ensureOverlay();
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      const text = await panel.innerText().catch(() => '');
-      const hasEmptyMsg = /Semua muatan dalam acuan tonase/i.test(text);
+      let testedDate = null;
+      let hasEmptyMsg = false;
+      for (const emptyDate of EMPTY_CANDIDATE_DATES) {
+        await ensureDeliveryPlanning(page, guide, emptyDate);
+        const panel = await scrollToPersetujuanTonase(page);
+        const text = await panel.innerText().catch(() => '');
+        if (/Semua muatan dalam acuan tonase/i.test(text)) {
+          testedDate = emptyDate;
+          hasEmptyMsg = true;
+          await guide.highlight(panel, `Empty state (${emptyDate}): Semua muatan dalam acuan tonase`, 'green');
+          await guide.wait(900);
+          break;
+        }
+      }
 
-      await page.goto(DP_URL, { waitUntil: 'networkidle' });
-      await guide.ensureOverlay();
+      // Kembali ke tanggal uji utama
+      await ensureDeliveryPlanning(page, guide, activeDate);
+
+      if (!hasEmptyMsg) {
+        throw new Error(`Teks "Semua muatan dalam acuan tonase" tidak ditemukan pada tanggal kandidat (${EMPTY_CANDIDATE_DATES.join(', ')}).`);
+      }
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Kondisi empty state terverifikasi dan kembali ke tanggal uji utama.',
-        compare: `Teks "Semua muatan dalam acuan tonase" tampil: ${hasEmptyMsg}`,
+        step: 'Selesai — Empty state "Semua muatan dalam acuan tonase" terverifikasi.',
+        compare: `Tanggal uji empty state: ${testedDate} | Teks tampil: true`,
         statusType: 'passed',
-        statusText: 'PASSED — Empty state Persetujuan Tonase terverifikasi',
+        statusText: 'PASSED — Empty state terverifikasi',
       });
       await guide.wait(800);
     },
@@ -356,26 +508,32 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Mengirim request HTTP tanpa sesi/cookie ke endpoint API Persetujuan Tonase.',
+        step: '1. Mengirim request HTTP tanpa sesi/cookie ke halaman Delivery Planning (tanpa mengikuti redirect).',
         statusType: 'running',
-        statusText: 'Menguji penolakan API anonim...',
+        statusText: 'Menguji penolakan HTTP tanpa login...',
       });
 
       const anonCtx = await browser.newContext();
       try {
-        const res = await anonCtx.request.get(`${BASE_URL}/api/delivery-planning/tonnage-approvals?tanggal=${TARGET_DATE}`, { failOnStatusCode: false });
+        const res = await anonCtx.request.get(dpUrl(activeDate), {
+          maxRedirects: 0,
+          failOnStatusCode: false,
+        });
         const status = res.status();
-        const rejected = status === 401 || status === 403 || status === 302 || status === 404;
-        if (!rejected) throw new Error(`Endpoint tidak menolak akses anonim! HTTP ${status}`);
+        const location = res.headers()['location'] || '';
+        const rejected = [302, 307, 401, 403].includes(status) && (status >= 400 || location.includes('/login'));
+        if (!rejected) {
+          throw new Error(`Akses tanpa login tidak ditolak! HTTP ${status} | Location: ${location}`);
+        }
 
         await guide.setHud({
           code: this.code,
           tag: this.tag,
           title: this.title,
-          step: 'Selesai — Endpoint Persetujuan Tonase menolak request tanpa sesi login.',
-          compare: `HTTP status tanpa login: ${status}`,
+          step: 'Selesai — Server menolak akses tanpa sesi login dan mengalihkan ke /login.',
+          compare: `HTTP ${status} | Location: ${location || '(ditolak)'}`,
           statusType: 'passed',
-          statusText: 'PASSED — Akses API anonim ditolak',
+          statusText: 'PASSED — Akses HTTP anonim ditolak',
         });
         await guide.wait(800);
       } finally {
@@ -394,7 +552,7 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Membuka Delivery Planning pada sesi browser kosong.',
+        step: '1. Membuka Delivery Planning pada sesi browser kosong (tanpa login).',
         statusType: 'running',
         statusText: 'Menguji redirect login UI...',
       });
@@ -402,15 +560,17 @@ const TEST_CASES = [
       const anonCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const anonPage = await anonCtx.newPage();
       try {
-        await anonPage.goto(DP_URL, { waitUntil: 'networkidle' });
+        await anonPage.goto(dpUrl(activeDate), { waitUntil: 'networkidle' });
         await anonPage.waitForTimeout(700);
-        if (!(await isLoginPage(anonPage))) throw new Error(`Tidak dialihkan ke /login! URL: ${anonPage.url()}`);
+        if (!(await isLoginPage(anonPage))) {
+          throw new Error(`Tidak dialihkan ke /login! URL: ${anonPage.url()}`);
+        }
 
         await guide.setHud({
           code: this.code,
           tag: this.tag,
           title: this.title,
-          step: 'Selesai — Pengguna tanpa login dialihkan ke halaman login.',
+          step: 'Selesai — Pengguna tanpa login otomatis dialihkan ke halaman /login.',
           compare: `URL akhir: ${anonPage.url()}`,
           statusType: 'passed',
           statusText: 'PASSED — Proteksi UI tanpa login aktif',
@@ -433,38 +593,45 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Memverifikasi validasi penolakan saat alasan kosong sebelum/ketika submit keputusan.',
+        step: '1. Membuka dialog Setujui, menguji input kosong dan spasi-saja ("   "), memastikan pengiriman ditolak.',
         statusType: 'running',
-        statusText: 'Menguji penolakan alasan kosong...',
+        statusText: 'Menguji penolakan alasan kosong / spasi...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
+      const panel = await scrollToPersetujuanTonase(page);
       const setujuiBtn = panel.getByRole('button', { name: /^Setujui$/i }).first();
       if (!(await setujuiBtn.isVisible().catch(() => false))) {
-        throw new Error('Tidak ada baris armada dengan tombol Setujui untuk diuji.');
+        throw new Error(`Tidak ada baris armada dengan tombol Setujui pada tanggal ${activeDate}.`);
       }
-      await setujuiBtn.click();
-      await guide.wait(500);
-      const reasonInput = page.locator('textarea, input[placeholder*="alasan" i], input[name*="alasan" i]').first();
-      if (await reasonInput.isVisible().catch(() => false)) await reasonInput.fill('');
-      const saveBtn = page.getByRole('button', { name: /Simpan/i }).last();
-      const disabled = await saveBtn.isDisabled().catch(() => false);
-      let toast = '';
-      if (!disabled && (await saveBtn.isVisible().catch(() => false))) {
-        await saveBtn.click();
-        await page.waitForTimeout(700);
-        toast = await getToastOrAlertText(page);
-      }
-      await page.keyboard.press('Escape').catch(() => {});
 
-      if (!disabled && !toast) throw new Error('Keputusan tanpa alasan tidak ditolak!');
+      await guide.highlight(setujuiBtn, 'Buka dialog Setujui', 'blue');
+      await setujuiBtn.click();
+
+      const dialog = page.locator('[role="dialog"]').first();
+      await dialog.waitFor({ state: 'visible', timeout: 10000 });
+      const reasonInput = dialog.locator('textarea, input').first();
+      const saveBtn = dialog.getByRole('button', { name: /^Simpan$/i }).first();
+
+      // Uji kosong & spasi saja
+      await reasonInput.fill('');
+      const disabledEmpty = await saveBtn.isDisabled();
+      await reasonInput.fill('   ');
+      const disabledSpaces = await saveBtn.isDisabled();
+
+      await guide.highlight(dialog, `Alasan wajib: empty=${disabledEmpty}, spaces=${disabledSpaces}`, 'red');
+      await guide.wait(800);
+      await closeDialogCleanly(page);
+
+      if (!disabledEmpty || !disabledSpaces) {
+        throw new Error(`Validasi alasan kosong gagal! disabledEmpty=${disabledEmpty}, disabledSpaces=${disabledSpaces}`);
+      }
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Keputusan dengan alasan kosong ditolak oleh sistem.',
-        compare: `Tombol Simpan nonaktif: ${disabled} | Pesan: ${toast || '(ditahan validasi)'}`,
+        step: 'Selesai — Keputusan dengan alasan kosong maupun spasi-saja ditolak sistem.',
+        compare: `Simpan nonaktif (kosong): ${disabledEmpty} | (spasi saja): ${disabledSpaces}`,
         statusType: 'passed',
         statusText: 'PASSED — Penolakan alasan kosong aktif',
       });
@@ -483,24 +650,29 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Membuka form Setujui/Tolak, membiarkan alasan kosong, dan memeriksa tombol Simpan berstatus disabled.',
+        step: '1. Membuka form Setujui, memastikan tombol Simpan berstatus disabled saat kolom alasan kosong.',
         statusType: 'running',
         statusText: 'Memeriksa status disabled tombol Simpan...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
+      const panel = await scrollToPersetujuanTonase(page);
       const setujuiBtn = panel.getByRole('button', { name: /^Setujui$/i }).first();
-      if (!(await setujuiBtn.isVisible().catch(() => false))) throw new Error('Tombol Setujui tidak tersedia.');
+      if (!(await setujuiBtn.isVisible().catch(() => false))) {
+        throw new Error(`Tombol Setujui tidak tersedia pada tanggal ${activeDate}.`);
+      }
       await setujuiBtn.click();
-      await guide.wait(500);
 
-      const saveBtn = page.getByRole('button', { name: /Simpan/i }).last();
-      await guide.highlight(saveBtn, 'Tombol Simpan harus nonaktif saat alasan kosong', 'red');
-      const isDisabled = await saveBtn.isDisabled().catch(() => false);
-      await guide.wait(800);
-      await page.keyboard.press('Escape').catch(() => {});
+      const dialog = page.locator('[role="dialog"]').first();
+      await dialog.waitFor({ state: 'visible', timeout: 10000 });
+      const saveBtn = dialog.getByRole('button', { name: /^Simpan$/i }).first();
+      await guide.highlight(saveBtn, 'Tombol Simpan nonaktif saat alasan kosong', 'red');
+      const isDisabled = await saveBtn.isDisabled();
+      await guide.wait(900);
+      await closeDialogCleanly(page);
 
-      if (!isDisabled) throw new Error('Tombol Simpan masih aktif padahal alasan kosong!');
+      if (!isDisabled) {
+        throw new Error('Tombol Simpan masih aktif padahal kolom alasan kosong!');
+      }
 
       await guide.setHud({
         code: this.code,
@@ -526,22 +698,35 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Memastikan hanya armada yang masih melewati acuan tonase yang terdaftar di panel Persetujuan Tonase.',
+        step: '1. Memastikan setiap baris di Persetujuan Tonase benar-benar melewati acuan (Tonase > Acuan) dan armada dalam batas acuan tidak masuk daftar.',
         statusType: 'running',
         statusText: 'Memverifikasi filter armada lewat acuan...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      const rowCount = await panel.locator('tbody tr').count().catch(() => 0);
-      await guide.highlight(panel, `Hanya armada lewat acuan (${rowCount} baris)`, 'blue');
-      await guide.wait(800);
+      const panel = await scrollToPersetujuanTonase(page);
+      const rows = panel.locator('tbody tr');
+      const rowCount = await rows.count();
+      const invalidRows = [];
+      for (let i = 0; i < rowCount; i++) {
+        const info = await getRowCellsInfo(rows.nth(i));
+        if (Number.isNaN(info.tonase) || Number.isNaN(info.acuan) || info.tonase <= info.acuan) {
+          invalidRows.push(`${info.armadaLabel} (${info.tonase} <= ${info.acuan})`);
+        }
+      }
+      const totalCards = await page.locator('[id^="armada-"]').count();
+      if (invalidRows.length > 0) {
+        throw new Error(`Ada armada dalam batas acuan yang masuk tabel Persetujuan Tonase: ${invalidRows.join(', ')}`);
+      }
+
+      await guide.highlight(panel, `Hanya ${rowCount} dari ${totalCards} armada yang melewati acuan`, 'blue');
+      await guide.wait(900);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Armada dalam batas acuan tidak memerlukan persetujuan tonase.',
-        compare: `Jumlah baris armada lewat acuan: ${rowCount}`,
+        step: 'Selesai — Hanya armada dengan Tonase > Acuan yang memerlukan persetujuan.',
+        compare: `Lewat acuan: ${rowCount} baris | Total kartu armada: ${totalCards} | Semua Tonase > Acuan: true`,
         statusType: 'passed',
         statusText: 'PASSED — Filter armada melewati acuan akurat',
       });
@@ -557,35 +742,60 @@ const TEST_CASES = [
     title: 'Mengklik tombol Setujui atau Tolak per baris untuk membuka isian alasan wajib dan menyimpan di UI (TC11 FE)',
     async run(page, guide) {
       await ensureDeliveryPlanning(page, guide);
+      if (shared.undecidedBefore === null) {
+        shared.undecidedBefore = await getUndecidedCount(page);
+      }
+
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Mengklik Setujui pada baris armada lewat acuan, mengisi alasan wajib, dan mengklik Simpan.',
+        step: '1. Mengklik Setujui pada baris armada lewat acuan, mengisi alasan wajib pada dialog, lalu klik Simpan.',
         statusType: 'running',
         statusText: 'Menyimpan keputusan Setujui di UI...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      const setujuiBtn = panel.getByRole('button', { name: /^Setujui$/i }).first();
-      if (!(await setujuiBtn.isVisible().catch(() => false))) throw new Error('Tombol Setujui tidak ditemukan.');
-      await guide.highlight(setujuiBtn, 'Klik Setujui', 'green');
-      await setujuiBtn.click();
-      await guide.wait(500);
+      const panel = await scrollToPersetujuanTonase(page);
+      const targetRow = panel.locator('tbody tr').filter({ has: page.getByRole('button', { name: /^Setujui$/i }) }).first();
+      if (!(await targetRow.isVisible().catch(() => false))) {
+        throw new Error(`Tidak ada baris armada dengan tombol Setujui pada tanggal ${activeDate}.`);
+      }
 
-      const reasonInput = page.locator('textarea, input[placeholder*="alasan" i], input[name*="alasan" i]').first();
-      await guide.humanType(reasonInput, 'Disetujui QA — prioritas kirim hari ini', 'Isi alasan wajib');
-      const saveBtn = page.getByRole('button', { name: /Simpan/i }).last();
+      const info = await getRowCellsInfo(targetRow);
+      shared.approvedRowLabel = info.armadaLabel;
+      shared.approvedUnit = info.unit;
+
+      const setujuiBtn = targetRow.getByRole('button', { name: /^Setujui$/i }).first();
+      await guide.highlight(setujuiBtn, `Klik Setujui (${info.armadaLabel})`, 'green');
+      await setujuiBtn.click();
+
+      const dialog = page.locator('[role="dialog"]').first();
+      await dialog.waitFor({ state: 'visible', timeout: 10000 });
+      const reasonInput = dialog.locator('textarea, input').first();
+      await guide.humanType(reasonInput, shared.approvedReason, 'Isi alasan wajib persetujuan');
+
+      const saveBtn = dialog.getByRole('button', { name: /^Simpan$/i }).first();
       await guide.highlight(saveBtn, 'Klik Simpan', 'green');
       await saveBtn.click();
-      await page.waitForTimeout(1400);
+
+      await dialog.waitFor({ state: 'hidden', timeout: 15000 });
+      let updatedRow = await waitForRowMatch(panel, info.armadaLabel, /Disetujui/i, 10000);
+      if (!updatedRow) {
+        await page.reload({ waitUntil: 'networkidle' });
+        const refreshedPanel = await scrollToPersetujuanTonase(page);
+        updatedRow = await waitForRowMatch(refreshedPanel, info.armadaLabel, /Disetujui/i, 10000);
+      }
+      if (!updatedRow) {
+        throw new Error(`Baris ${info.armadaLabel} tidak berubah menjadi Disetujui setelah simpan!`);
+      }
+      await guide.highlight(updatedRow, `${info.armadaLabel} -> Disetujui`, 'green');
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Isian alasan wajib terbuka dan keputusan berhasil disimpan.',
-        compare: 'Alasan diisi & Simpan berhasil',
+        step: `Selesai — ${info.armadaLabel} berhasil disetujui dengan alasan wajib.`,
+        compare: `Armada: ${info.armadaLabel} | Status: Disetujui`,
         statusType: 'passed',
         statusText: 'PASSED — Simpan keputusan Setujui di UI berhasil',
       });
@@ -604,25 +814,35 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Memuat ulang halaman untuk memastikan keputusan Setujui/Tolak tersimpan persisten di backend.',
+        step: '1. Memuat ulang halaman (reload) untuk memastikan keputusan & alasan tersimpan persisten di backend.',
         statusType: 'running',
         statusText: 'Memverifikasi persistensi keputusan di backend...',
       });
 
       await page.reload({ waitUntil: 'networkidle' });
       await ensureDeliveryPlanning(page, guide);
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      const text = await panel.innerText().catch(() => '');
-      const saved = /Disetujui|Ditolak/i.test(text);
-      if (!saved) throw new Error('Keputusan tidak tersimpan setelah reload!');
+      const panel = await scrollToPersetujuanTonase(page);
 
-      await guide.highlight(panel, 'Keputusan persisten di backend', 'green');
+      const targetRow = shared.approvedRowLabel
+        ? panel.locator('tbody tr').filter({ hasText: shared.approvedRowLabel }).first()
+        : panel.locator('tbody tr').filter({ hasText: /Disetujui|Ditolak/i }).first();
+
+      const rowText = await targetRow.innerText().catch(() => '');
+      const hasDecision = /Disetujui|Ditolak/i.test(rowText);
+      const hasReason = shared.approvedRowLabel ? rowText.includes('prioritas kirim') || /@/.test(rowText) : /@/.test(rowText);
+      if (!hasDecision || !hasReason) {
+        throw new Error(`Keputusan tidak persisten setelah reload! Isi baris: ${rowText}`);
+      }
+
+      await guide.highlight(targetRow, 'Keputusan persisten setelah reload', 'green');
+      await guide.wait(900);
+
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Keputusan per armada dengan catatan alasan tersimpan di backend.',
-        compare: `Persisten setelah reload: ${saved}`,
+        step: 'Selesai — Keputusan per armada dengan catatan alasan tersimpan persisten di backend.',
+        compare: `Baris: ${shared.approvedRowLabel || '(terdeteksi)'} | Persisten: true`,
         statusType: 'passed',
         statusText: 'PASSED — Simpan keputusan backend terverifikasi',
       });
@@ -641,24 +861,45 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Memeriksa baris armada yang sudah diputuskan menampilkan status keputusan, akun, dan waktu.',
+        step: '1. Memeriksa baris armada menampilkan keputusan, akun, waktu, serta badge "Tonase disetujui" di kartu armada.',
         statusType: 'running',
         statusText: 'Memeriksa tampilan keputusan, akun, waktu...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      const text = await panel.innerText().catch(() => '');
-      const hasDecision = /Disetujui|Ditolak/i.test(text);
-      if (!hasDecision) throw new Error('Status keputusan tidak tampil pada baris armada.');
-      await guide.highlight(panel, 'Baris menampilkan keputusan, akun, waktu', 'green');
+      const panel = await scrollToPersetujuanTonase(page);
+      const targetRow = shared.approvedRowLabel
+        ? panel.locator('tbody tr').filter({ hasText: shared.approvedRowLabel }).first()
+        : panel.locator('tbody tr').filter({ hasText: /Disetujui/i }).first();
+
+      const rowText = await targetRow.innerText().catch(() => '');
+      const hasDecision = /Disetujui/i.test(rowText);
+      const hasAccount = /[a-z0-9._%+-]+@[a-z0-9.-]+/i.test(rowText);
+      const hasTime = /\d{2}[.:]\d{2}/.test(rowText);
+      if (!hasDecision || !hasAccount || !hasTime) {
+        throw new Error(`Info baris tidak lengkap (keputusan=${hasDecision}, akun=${hasAccount}, waktu=${hasTime}): ${rowText}`);
+      }
+      await guide.highlight(targetRow, 'Keputusan + Akun + Waktu tampil lengkap', 'green');
       await guide.wait(800);
+
+      // Cek badge pada kartu armada
+      let badgeFound = false;
+      if (shared.approvedUnit) {
+        const card = page.locator(`#armada-${shared.approvedUnit}`).first();
+        if (await card.isVisible().catch(() => false)) {
+          await card.scrollIntoViewIfNeeded();
+          const cardText = await card.innerText().catch(() => '');
+          badgeFound = /Tonase disetujui/i.test(cardText);
+          await guide.highlight(card, `Kartu ${shared.approvedUnit}: Tonase disetujui`, 'green');
+          await guide.wait(800);
+        }
+      }
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Baris menampilkan keputusan, nama akun, dan waktu keputusan.',
-        compare: `Keputusan tampil: ${hasDecision}`,
+        step: 'Selesai — Baris menampilkan keputusan, akun, dan waktu; kartu armada menampilkan badge disetujui.',
+        compare: `Keputusan: ${hasDecision} | Akun: ${hasAccount} | Waktu: ${hasTime} | Badge kartu: ${badgeFound}`,
         statusType: 'passed',
         statusText: 'PASSED — Tampilan pasca keputusan lengkap',
       });
@@ -677,23 +918,43 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Memverifikasi kelengkapan atribut pencatatan (akun, waktu, armada, tonase, acuan, keputusan, alasan) dan pembaruan Tinjau Rencana.',
+        step: '1. Memverifikasi kelengkapan 7 atribut AC 3 pada baris keputusan & penurunan jumlah belum diputuskan di Tinjau Rencana.',
         statusType: 'running',
-        statusText: 'Memverifikasi kelengkapan pencatatan AC 3...',
+        statusText: 'Memverifikasi pencatatan AC 3 & Tinjau Rencana...',
       });
 
-      const tinjau = await openTinjauRencanaPanel(page);
-      const tinjauText = await tinjau.innerText().catch(() => '');
-      const match = tinjauText.match(/(\d+)\s*(armada|muatan)?\s*(lewat acuan|perlu persetujuan|belum diputuskan)/i);
-      const after = match ? Number(match[1]) : null;
-      await page.keyboard.press('Escape').catch(() => {});
+      const panel = await scrollToPersetujuanTonase(page);
+      const targetRow = shared.approvedRowLabel
+        ? panel.locator('tbody tr').filter({ hasText: shared.approvedRowLabel }).first()
+        : panel.locator('tbody tr').filter({ hasText: /Disetujui/i }).first();
+      const info = await getRowCellsInfo(targetRow);
+
+      const allPresent = Boolean(
+        info.armadaLabel &&
+          !Number.isNaN(info.tonase) &&
+          !Number.isNaN(info.acuan) &&
+          /Disetujui|Ditolak/i.test(info.keputusanText) &&
+          /[a-z0-9._%+-]+@[a-z0-9.-]+/i.test(info.keputusanText) &&
+          /\d{2}[.:]\d{2}/.test(info.keputusanText),
+      );
+      if (!allPresent) {
+        throw new Error(`Atribut pencatatan AC 3 tidak lengkap: ${JSON.stringify(info)}`);
+      }
+
+      const tinjau = await scrollToTinjauRencana(page);
+      const after = await getUndecidedCount(page);
+      if (shared.undecidedBefore !== null && after !== null && after !== shared.undecidedBefore - 1) {
+        throw new Error(`Jumlah belum diputuskan di Tinjau Rencana tidak berkurang 1! Sebelum: ${shared.undecidedBefore}, Sesudah: ${after}`);
+      }
+      await guide.highlight(tinjau, `Belum diputuskan: ${shared.undecidedBefore ?? '-'} -> ${after ?? '-'}`, 'green');
+      await guide.wait(900);
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Atribut pencatatan keputusan & pembaruan jumlah Tinjau Rencana terverifikasi.',
-        compare: `Belum diputuskan sebelum -> sesudah: ${shared.undecidedBefore ?? '-'} -> ${after ?? '-'}`,
+        step: 'Selesai — 7 atribut pencatatan AC 3 lengkap & jumlah Tinjau Rencana berkurang 1.',
+        compare: `Armada: ${info.armadaLabel} | Belum diputuskan: ${shared.undecidedBefore ?? '-'} -> ${after ?? '-'}`,
         statusType: 'passed',
         statusText: 'PASSED — Pencatatan keputusan AC 3 lengkap',
       });
@@ -712,36 +973,74 @@ const TEST_CASES = [
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: '1. Mengklik Tolak pada armada lewat acuan, mengisi alasan wajib, menyimpan, dan memeriksa tanda perlu penyesuaian.',
+        step: '1. Mengklik Tolak pada armada lewat acuan berikutnya, mengisi alasan wajib, menyimpan, dan memeriksa tanda "Perlu penyesuaian".',
         statusType: 'running',
         statusText: 'Memproses keputusan Tolak...',
       });
 
-      const panel = await openPersetujuanTonasePanel(page, guide);
-      const tolakBtn = panel.getByRole('button', { name: /^Tolak$/i }).first();
-      if (!(await tolakBtn.isVisible().catch(() => false))) throw new Error('Tombol Tolak tidak ditemukan.');
-      await guide.highlight(tolakBtn, 'Klik Tolak', 'red');
-      await tolakBtn.click();
-      await guide.wait(500);
+      const panel = await scrollToPersetujuanTonase(page);
+      const targetRow = panel.locator('tbody tr').filter({ has: page.getByRole('button', { name: /^Tolak$/i }) }).first();
+      if (!(await targetRow.isVisible().catch(() => false))) {
+        throw new Error(`Tidak ada baris armada dengan tombol Tolak pada tanggal ${activeDate}.`);
+      }
 
-      const reasonInput = page.locator('textarea, input[placeholder*="alasan" i], input[name*="alasan" i]').first();
-      await guide.humanType(reasonInput, 'Ditolak QA — melebihi acuan, mohon pindahkan sebagian SJ', 'Isi alasan penolakan');
-      const saveBtn = page.getByRole('button', { name: /Simpan/i }).last();
+      const info = await getRowCellsInfo(targetRow);
+      shared.rejectedRowLabel = info.armadaLabel;
+      shared.rejectedUnit = info.unit;
+
+      const tolakBtn = targetRow.getByRole('button', { name: /^Tolak$/i }).first();
+      await guide.highlight(tolakBtn, `Klik Tolak (${info.armadaLabel})`, 'red');
+      await tolakBtn.click();
+
+      const dialog = page.locator('[role="dialog"]').first();
+      await dialog.waitFor({ state: 'visible', timeout: 10000 });
+      const reasonInput = dialog.locator('textarea, input').first();
+      await guide.humanType(reasonInput, shared.rejectedReason, 'Isi alasan penolakan');
+
+      const saveBtn = dialog.getByRole('button', { name: /^Simpan$/i }).first();
       await guide.highlight(saveBtn, 'Klik Simpan', 'red');
       await saveBtn.click();
-      await page.waitForTimeout(1400);
 
-      const panelText = await panel.innerText().catch(() => '');
-      const hasRejected = /Ditolak/i.test(panelText);
-      const hasAdjust = /perlu penyesuaian/i.test(await page.locator('body').innerText().catch(() => ''));
-      if (!hasRejected) throw new Error('Status Ditolak tidak tampil setelah simpan!');
+      await dialog.waitFor({ state: 'hidden', timeout: 15000 });
+      let updatedRow = await waitForRowMatch(panel, info.armadaLabel, /Ditolak/i, 10000);
+      if (!updatedRow) {
+        await page.reload({ waitUntil: 'networkidle' });
+        const refreshedPanel = await scrollToPersetujuanTonase(page);
+        updatedRow = await waitForRowMatch(refreshedPanel, info.armadaLabel, /Ditolak/i, 10000);
+      }
+      if (!updatedRow) {
+        throw new Error(`Baris ${info.armadaLabel} tidak berubah menjadi Ditolak setelah simpan!`);
+      }
+      await guide.highlight(updatedRow, `${info.armadaLabel} -> Ditolak`, 'red');
+      await guide.wait(700);
+
+      // Verifikasi kartu armada ditandai "Tonase ditolak" & "Perlu penyesuaian"
+      let hasCardRejectBadge = false;
+      let hasAdjustText = false;
+      if (info.unit) {
+        const card = page.locator(`#armada-${info.unit}`).first();
+        if (await card.isVisible().catch(() => false)) {
+          await card.scrollIntoViewIfNeeded();
+          const cardText = await card.innerText().catch(() => '');
+          hasCardRejectBadge = /Tonase ditolak/i.test(cardText);
+          hasAdjustText = /Perlu penyesuaian/i.test(cardText);
+          await guide.highlight(card, `Kartu ${info.unit}: Tonase ditolak & Perlu penyesuaian`, 'red');
+          await guide.wait(900);
+        }
+      }
+      if (!hasAdjustText) {
+        hasAdjustText = /Perlu penyesuaian/i.test(await page.locator('body').innerText().catch(() => ''));
+      }
+      if (!hasAdjustText) {
+        throw new Error(`Tanda "Perlu penyesuaian" tidak muncul setelah armada ${info.armadaLabel} ditolak!`);
+      }
 
       await guide.setHud({
         code: this.code,
         tag: this.tag,
         title: this.title,
-        step: 'Selesai — Armada ditolak dan ditandai perlu penyesuaian.',
-        compare: `Ditolak: ${hasRejected} | Tanda perlu penyesuaian: ${hasAdjust}`,
+        step: `Selesai — ${info.armadaLabel} ditolak dan ditandai "Perlu penyesuaian".`,
+        compare: `Ditolak: true | Badge kartu: ${hasCardRejectBadge} | Perlu penyesuaian: ${hasAdjustText}`,
         statusType: 'passed',
         statusText: 'PASSED — Penolakan & tanda perlu penyesuaian berhasil',
       });
@@ -797,18 +1096,20 @@ async function main() {
   const guide = new VisualGuide(page, SPEED, 0.8);
   await guide.initZoom();
 
-  await page.goto(DP_URL, { waitUntil: 'networkidle' });
+  await page.goto(dpUrl(activeDate), { waitUntil: 'networkidle' });
   if (await isLoginPage(page)) {
     if (AUTO_LOGIN) {
       await performAutoLogin(page);
       await context.storageState({ path: AUTH_FILE });
-      await page.goto(DP_URL, { waitUntil: 'networkidle' });
     } else {
       console.log('Silakan login manual di browser, lalu tekan ENTER...');
       await askEnter('Tekan ENTER setelah login berhasil...');
       await context.storageState({ path: AUTH_FILE });
     }
   }
+
+  await detectActiveDate(page);
+  console.log(`  Tanggal uji aktif: ${activeDate} (${dpUrl(activeDate)})\n`);
   await guide.ensureOverlay();
 
   if (!NO_PAUSE && !HEADLESS) {

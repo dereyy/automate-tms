@@ -1,0 +1,22 @@
+{
+  "name": "tms-spj-laporan-log-nav-visual-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright Visual QA Automation untuk TMS SPJ — Tab Log NAV di Laporan dengan Filter Jenis dan Empat Angka Ringkasan (TC0551 - TC0559)",
+  "scripts": {
+    "start": "node run-laporan-log-nav.mjs --stage=all --auto-login",
+    "readonly": "node run-laporan-log-nav.mjs --stage=readonly --auto-login",
+    "negative": "node run-laporan-log-nav.mjs --stage=negative --auto-login",
+    "positive": "node run-laporan-log-nav.mjs --stage=positive --auto-login",
+    "test:readonly": "node run-laporan-log-nav.mjs --stage=readonly --auto-login",
+    "test:negative": "node run-laporan-log-nav.mjs --stage=negative --auto-login",
+    "test:positive": "node run-laporan-log-nav.mjs --stage=positive --auto-login",
+    "test:all": "node run-laporan-log-nav.mjs --stage=all --auto-login",
+    "test:slow": "node run-laporan-log-nav.mjs --stage=all --auto-login --speed=slow",
+    "test:record": "node run-laporan-log-nav.mjs --stage=all --auto-login --speed=slow --record"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

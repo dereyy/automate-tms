@@ -1,0 +1,59 @@
+{
+  "timestamp": "2026-12-23T05:18:25.107Z",
+  "results": [
+    {
+      "code": "TC0560",
+      "stage": "readonly",
+      "status": "PASSED",
+      "evidence": "Semua 29 | Fuso 5 | Double Panjang 3 | Double 11 | Engkel Panjang 1 | Engkel 7 | Box 2"
+    },
+    {
+      "code": "TC0561",
+      "stage": "readonly",
+      "status": "PASSED",
+      "evidence": "Semua: {\"Jumlah SJ\":\"222\",\"SJ terplot\":\"190\",\"SJ belum terplot\":\"32\",\"Armada terpakai\":\"27\"} === Fuso: {\"Jumlah SJ\":\"222\",\"SJ terplot\":\"190\",\"SJ belum terplot\":\"32\",\"Armada terpakai\":\"27\"}"
+    },
+    {
+      "code": "TC0562",
+      "stage": "negative",
+      "status": "PASSED",
+      "evidence": "URL tanpa login -> redirect ke https://tms-spj.merapi.javan.id/login?tanggal=2026-09-09&tipe=FUSO&callbackUrl=https%3A%2F%2Ftms-spj.merapi.javan.id%2F%3Ftanggal%3D2026-09-09%26tipe%3DFUSO"
+    },
+    {
+      "code": "TC0563",
+      "stage": "negative",
+      "status": "PASSED",
+      "evidence": "Semua 6 tipe di staging saat ini > 0 unit aktif | tipe=TIDAK_DIKENAL -> Menampilkan semua 29 armada"
+    },
+    {
+      "code": "TC0564",
+      "stage": "negative",
+      "status": "PASSED",
+      "evidence": "Tanggal 2099-01-01 | Kartu armada tampil: 29 | Bar filter tipe: TAMPIL"
+    },
+    {
+      "code": "TC0565",
+      "stage": "positive",
+      "status": "PASSED",
+      "evidence": "Menampilkan 5 dari 29 armada | Kartu tampil: F01, F02, F03, F04, F05"
+    },
+    {
+      "code": "TC0566",
+      "stage": "positive",
+      "status": "PASSED",
+      "evidence": "Click: tanggal=2026-09-09&tipe=FUSO | Reload: tanggal=2026-09-09&tipe=FUSO | Geser: tanggal=2026-09-09&tipe=FUSO"
+    },
+    {
+      "code": "TC0567",
+      "stage": "positive",
+      "status": "PASSED",
+      "evidence": "Semua: Box tampil | Fuso: Box=0 | Box: B01, B02"
+    },
+    {
+      "code": "TC0568",
+      "stage": "positive",
+      "status": "PASSED",
+      "evidence": "Klik F01 -> diarahkan ke https://tms-spj.merapi.javan.id/delivery-planning?tanggal=2026-09-09#armada-F01"
+    }
+  ]
+}
